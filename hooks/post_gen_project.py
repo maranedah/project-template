@@ -47,8 +47,23 @@ LAYER_PATHS: dict[str, list[str]] = {
     "oidc": [],
     "entra": [],
     "claveunica": [],
-    "storage": [],
-    "firmagob": [],
+    "storage": [
+        "backend/app/domain/files.py",
+        "backend/app/application/files.py",
+        "backend/app/application/backup.py",
+        "backend/app/backup.py",
+        "backend/app/infrastructure/storage",
+        "backend/tests/storage",
+        "docs/03-technical/01-project-organization/06-storage.md",
+    ],
+    "firmagob": [
+        "backend/app/domain/signature.py",
+        "backend/app/application/signature.py",
+        "backend/app/infrastructure/signature",
+        "backend/tests/signature",
+        "fakes/fake-firmagob",
+        "docs/03-technical/01-project-organization/05-firmagob.md",
+    ],
 }
 
 

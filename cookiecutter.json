@@ -17,6 +17,8 @@
   "use_claveunica": ["no", "yes"],
   "use_storage": ["yes", "no"],
   "use_firmagob": ["no", "yes"],
+  "storage_port": "9200",
+  "signature_port": "9300",
   "__prompts__": {
     "project_name": "Project name (human readable)",
     "project_slug": "Directory and package slug",
@@ -32,7 +34,9 @@
     "use_entra": "Microsoft Entra ID sign-in (OIDC)? Needs auth=password",
     "use_claveunica": "ClaveÚnica sign-in (OIDC)? Needs auth=password",
     "use_storage": "File storage (S3 API: MinIO locally, GCS in the cloud)?",
-    "use_firmagob": "FirmaGob advanced signature (with local simulator)?"
+    "use_firmagob": "FirmaGob advanced signature (with local simulator)?",
+    "storage_port": "Host port for the local MinIO S3 API (console on the next port; base 9200, +10 per project)",
+    "signature_port": "Host port for the local FirmaGob simulator (base 9300, +10 per project)"
   },
   "_copy_without_render": [
     ".github/workflows/*",
@@ -42,6 +46,7 @@
     "frontend/src/api/*",
     "frontend/src/components/*",
     "frontend/src/pages/*",
-    "frontend/src/lib/*"
+    "frontend/src/lib/*",
+    "fakes/fake-firmagob/*"
   ]
 }
