@@ -17,6 +17,22 @@ Read this when: touching infra, or deciding where a new capability runs.
   cron — schedule via Cloud Scheduler hitting an endpoint.
 - Cold starts: keep images slim (multi-stage builds), avoid heavy imports at startup.
 
+## Low-cost dev profile (TrazaCard, ~free when idle)
+
+- **Postgres on an `e2-micro` Container-Optimized OS VM** instead of Cloud SQL: fixed
+  internal IP, no public IP, `postgres:<major>` mirrored into Artifact Registry (the VM has
+  no internet), roles created at boot from Secret Manager. Disposable: recreating the VM
+  empties it, then run the deploy with the seed flag. Keep Cloud SQL for prod.
+- **Cloud Run scale to zero** for frontend, API, worker, fakes. Only the frontend is public;
+  API, worker and fakes use `INGRESS_TRAFFIC_INTERNAL_ONLY`, reached over **Direct VPC
+  egress** (a subnet, no connector) from the frontend. Cloud NAT only for that subnet.
+- **Worker driven by Cloud Scheduler over HTTP** with an OIDC ID token (scheduler service
+  account has `run.invoker` on the worker); the in-process scheduler is off. One job per
+  cadence, and a unit test asserts the cadences equal the task list in code. Scheduler's
+  region: [../05-deployment/02-terraform.md](../05-deployment/02-terraform.md).
+- **CI S3 stand-in:** a `moto` server ([../05-deployment/01-cicd.md](../05-deployment/01-cicd.md)).
+- Migrate, seed and verify run as **Cloud Run jobs** from the backend image.
+
 ## Workers for long tasks (>30 s or retryable)
 
 Included but disabled: a Postgres lease queue (`FOR UPDATE SKIP LOCKED`, lease +

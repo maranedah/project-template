@@ -22,6 +22,11 @@ Read this when: starting any task, or spawning subagents.
 
 - Every task ships optimized against the budgets
   ([../03-technical/06-constraints/01-budgets.md](../03-technical/06-constraints/01-budgets.md)).
+- **Profile before optimizing.** Time the phases first: in TrazaCard 500 of 560 s of the
+  test run was the session seed fixture, not the tests
+  ([integration tests](../03-technical/07-e2e-validation/04-integration-tests.md)).
+  Speed targets (local tests <1 min, push → smoke <3 min):
+  [cicd](../03-technical/05-deployment/01-cicd.md).
 - Every optimization benchmarks ≥2 approaches and files the numbers in
   [../04-findings/benchmarks/](../04-findings/benchmarks/) before the winner ships.
 
