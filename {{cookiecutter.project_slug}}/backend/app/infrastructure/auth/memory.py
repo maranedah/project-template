@@ -7,7 +7,14 @@ from dataclasses import replace
 from datetime import datetime
 
 from app.domain.errors import AuthenticationError, ConflictError
-from app.domain.identity import Role, SessionRecord, SetPasswordToken, SignInEvent, User
+from app.domain.identity import (
+    Role,
+    SessionRecord,
+    SetPasswordToken,
+    SignInEvent,
+    SignInOutcome,
+    User,
+)
 from app.domain.permissions import DEFAULT_ROLES, PERMISSIONS
 
 
@@ -146,3 +153,12 @@ class InMemorySignInEventRepository:
 
     def list_recent(self, limit: int) -> list[SignInEvent]:
         return list(reversed(self.events))[:limit]
+
+    def count_since(
+        self, outcome: SignInOutcome, since: datetime, *, email: str | None = None, ip: str | None = None
+    ) -> int:
+        return sum(
+            1 for e in self.events
+            if e.outcome is outcome and e.occurred_at >= since
+            and (email is None or e.email == email) and (ip is None or e.ip == ip)
+        )  # fmt: skip

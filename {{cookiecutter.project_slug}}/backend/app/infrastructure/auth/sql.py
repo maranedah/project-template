@@ -285,6 +285,18 @@ class SqlSignInEventRepository:
                 )
             )  # fmt: skip
 
+    def count_since(
+        self, outcome: SignInOutcome, since: datetime, *, email: str | None = None, ip: str | None = None
+    ) -> int:
+        e = t.sign_in_events.c
+        query = select(func.count()).where(e.outcome == outcome.value, e.occurred_at >= since)
+        if email is not None:
+            query = query.where(e.email == email)
+        if ip is not None:
+            query = query.where(e.ip == ip)
+        with self._engine.connect() as conn:
+            return int(conn.execute(query).scalar_one())
+
     def list_recent(self, limit: int) -> list[SignInEvent]:
         with self._engine.connect() as conn:
             rows = conn.execute(select(t.sign_in_events).order_by(desc(t.sign_in_events.c.id)).limit(limit)).all()

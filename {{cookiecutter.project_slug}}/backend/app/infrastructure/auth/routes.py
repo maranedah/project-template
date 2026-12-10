@@ -102,7 +102,9 @@ def build_auth_router(*, cookie_secure: bool, public_base_url: str) -> APIRouter
     def reset_request(
         payload: ResetRequestIn, request: Request, auth: AuthService = Depends(get_auth)
     ) -> dict[str, str]:
-        auth.request_password_reset(payload.email, ip=client_ip(request))
+        auth.request_password_reset(
+            payload.email, ip=client_ip(request), user_agent=request.headers.get("user-agent")
+        )
         return {"status": "accepted"}  # identical whether or not the account exists
 
     @router.post("/set-password")

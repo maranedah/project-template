@@ -13,6 +13,7 @@ from app.domain.identity import (
     SetPasswordPurpose,
     SetPasswordToken,
     SignInEvent,
+    SignInOutcome,
     User,
 )
 
@@ -94,6 +95,13 @@ class SignInEventRepository(Protocol):
     def add(self, event: SignInEvent) -> None: ...
 
     def list_recent(self, limit: int) -> list[SignInEvent]: ...
+
+    def count_since(
+        self, outcome: SignInOutcome, since: datetime, *, email: str | None = None, ip: str | None = None
+    ) -> int:
+        """Events with `outcome` at or after `since`, filtered by email and/or ip. Backs the
+        rate limits, so they hold across instances and restarts."""
+        ...
 
 
 class PasswordHasher(Protocol):

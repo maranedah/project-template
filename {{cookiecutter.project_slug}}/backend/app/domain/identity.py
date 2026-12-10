@@ -41,6 +41,7 @@ class SignInOutcome(StrEnum):
     IDENTITY_REJECTED = "identity_rejected"
     SIGNED_OUT = "signed_out"
     PASSWORD_SET = "password_set"
+    RESET_REQUESTED = "reset_requested"  # every request, limited or not: also the rate counter
 
 
 def normalize_email(value: str) -> str:

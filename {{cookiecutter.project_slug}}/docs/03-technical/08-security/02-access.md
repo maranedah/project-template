@@ -67,8 +67,9 @@ what its people need; every task's validation gate re-checks this).
   (`set_password_tokens`: 32 random bytes, only the SHA-256 stored, 60 min for a reset, 72 h
   for an invite). Issuing a new link invalidates the earlier unused ones; redeeming sets the
   password, marks the token used and deletes the user's sessions in one transaction. The
-  request endpoint answers the same whether or not the address exists and is rate-limited
-  (5 per address and per IP per 15 min, per process).
+  request endpoint answers the same whether or not the address exists. Every request is a
+  `reset_requested` row in `sign_in_events` (also when limited or unknown); the limit counts
+  those rows (3 per address, 20 per IP, 15 min), so it holds across instances.
 - **Delivery:** with the mail layer the link goes by mail and the outbox entry is `sensitive`
   (its body is replaced by a placeholder once sent). Without it, the administrator who invites
   a user gets `set_password_link` **once** in the API response; in `local` env it is also logged.

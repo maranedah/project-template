@@ -104,6 +104,9 @@ def upgrade() -> None:
         sa.Column("detail", sa.Text),
     )
     op.create_index("ix_sign_in_events_occurred_at", "sign_in_events", ["occurred_at"])
+    # Rate-limit counts (password reset requests per address / per IP in a window).
+    op.create_index("ix_sign_in_events_outcome_email", "sign_in_events", ["outcome", "email", "occurred_at"])
+    op.create_index("ix_sign_in_events_outcome_ip", "sign_in_events", ["outcome", "ip", "occurred_at"])
 
     conn = op.get_bind()
     for code, description in PERMISSIONS:

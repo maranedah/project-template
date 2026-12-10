@@ -165,10 +165,23 @@ class SetPasswordLinkTests(unittest.TestCase):
     def test_reset_requests_are_rate_limited_silently(self) -> None:
         for _ in range(8):
             self.h.auth.request_password_reset("ana@example.com", ip="1.2.3.4")
-        self.assertEqual(len(self.h.notifier.sent), 5)
+        self.assertEqual(len(self.h.notifier.sent), 3)  # 3 per address per window
         self.h.clock.advance(timedelta(minutes=16))
         self.h.auth.request_password_reset("ana@example.com", ip="1.2.3.4")
-        self.assertEqual(len(self.h.notifier.sent), 6)
+        self.assertEqual(len(self.h.notifier.sent), 4)
+
+    def test_reset_limit_per_ip_counts_unknown_addresses(self) -> None:
+        for i in range(20):
+            self.h.auth.request_password_reset(f"nobody{i}@example.com", ip="9.9.9.9")
+        self.h.auth.request_password_reset("ana@example.com", ip="9.9.9.9")
+        self.assertEqual(self.h.notifier.sent, [])  # the IP spent its 20
+        self.h.auth.request_password_reset("ana@example.com", ip="8.8.8.8")
+        self.assertEqual(len(self.h.notifier.sent), 1)
+
+    def test_every_reset_request_is_logged(self) -> None:
+        self.h.auth.request_password_reset("Who@Example.com", ip="1.2.3.4")
+        (event,) = self.h.events.list_recent(1)
+        self.assertEqual((event.outcome, event.email, event.detail), (SignInOutcome.RESET_REQUESTED, "who@example.com", "not_sent"))
 
     def test_prune_removes_expired_sessions_and_spent_links(self) -> None:
         self.h.auth.login("ana@example.com", PASSWORD)

@@ -40,7 +40,8 @@ from app.domain.models import ValidationError
 from app.domain.permissions import ADMIN_ROLE
 
 INVALID_CREDENTIALS = "Correo o contraseña incorrectos."
-RESET_REQUESTS_PER_WINDOW = 5
+RESET_REQUESTS_PER_EMAIL = 3  # per window, counted in sign_in_events (shared by instances)
+RESET_REQUESTS_PER_IP = 20
 RESET_WINDOW = timedelta(minutes=15)
 
 
@@ -91,7 +92,6 @@ class AuthService:
         self._clock = clock
         self._audit = audit
         # Verified against when the account does not exist, so timing does not reveal it.
-        self._reset_requests: dict[str, list[datetime]] = {}
         self._dummy_hash = deps.hasher.hash(secrets.token_urlsafe(16))
 
     # ── events ──
@@ -235,28 +235,36 @@ class AuthService:
         )
         return f"{self._policy.public_base_url.rstrip('/')}/?reset_token={token}"
 
-    def _rate_limited(self, key: str) -> bool:
-        now = self._clock.now()
-        recent = [t for t in self._reset_requests.get(key, []) if now - t < RESET_WINDOW]
-        limited = len(recent) >= RESET_REQUESTS_PER_WINDOW
-        if not limited:
-            recent.append(now)
-        self._reset_requests[key] = recent
-        return limited
+    def _reset_rate_limited(self, address: str, ip: str | None) -> bool:
+        """Counts earlier requests in sign_in_events, so the limit holds across instances
+        and scale-to-zero. Two concurrent requests can both pass at the boundary: fine here."""
+        since = self._clock.now() - RESET_WINDOW
+        outcome = SignInOutcome.RESET_REQUESTED
+        if self._d.events.count_since(outcome, since, email=address) >= RESET_REQUESTS_PER_EMAIL:
+            return True
+        return ip is not None and (
+            self._d.events.count_since(outcome, since, ip=ip) >= RESET_REQUESTS_PER_IP
+        )
 
-    def request_password_reset(self, email: str, *, ip: str | None = None) -> None:
+    def request_password_reset(
+        self, email: str, *, ip: str | None = None, user_agent: str | None = None
+    ) -> None:
         """Answers the same whether or not the address has an account, and whether or not the
-        request was rate-limited (per address and per IP, in this process)."""
+        request was rate-limited. Every request is logged; the log is also the rate counter."""
         address = email.strip().lower()
-        limited = self._rate_limited(f"email:{address}")
-        if ip is not None:
-            limited = self._rate_limited(f"ip:{ip}") or limited
-        user = self._d.users.get_by_email(address)
-        if limited or user is None or user.status is not UserStatus.ACTIVE:
-            return
-        if user.auth_method is not AuthMethod.PASSWORD:
-            return
-        self._d.notifier.send(user.id or 0, SetPasswordPurpose.RESET)  # never hand the link back
+        limited = self._reset_rate_limited(address, ip)
+        user = None if limited else self._d.users.get_by_email(address)
+        send = (
+            user is not None
+            and user.status is UserStatus.ACTIVE
+            and user.auth_method is AuthMethod.PASSWORD
+        )
+        self.record(
+            SignInOutcome.RESET_REQUESTED, AuthMethod.PASSWORD, email=address, user=user,
+            ip=ip, user_agent=user_agent, detail="limited" if limited else (None if send else "not_sent"),
+        )  # fmt: skip
+        if send and user is not None:
+            self._d.notifier.send(user.id or 0, SetPasswordPurpose.RESET)  # never hand the link back
 
     def send_invite(self, user_id: int, actor: Actor) -> str | None:
         """Invite a password account to set its password (no temporary passwords). Returns the
