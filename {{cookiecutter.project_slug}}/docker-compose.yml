@@ -40,6 +40,9 @@ services:
       APP_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-app}@db:5432/${POSTGRES_DB:-app}
       APP_ENV: ${APP_ENV:-local}
       APP_LOG_LEVEL: ${APP_LOG_LEVEL:-INFO}
+      APP_TIMEZONE: ${APP_TIMEZONE:-{{ cookiecutter.timezone }}}
+      APP_TASKS_TOKEN: ${APP_TASKS_TOKEN:-}
+      APP_SCHEDULER_ENABLED: ${APP_SCHEDULER_ENABLED:-true}
     # Explicit command (no --reload — see header). logging.yaml duplicates ERROR+
     # lines into var/log/backend-errors.log (bind-mounted below) for one-file debugging.
     command: ["uvicorn", "--factory", "app.composition:build_api", "--host", "0.0.0.0", "--port", "8000", "--log-config", "logging.yaml"]

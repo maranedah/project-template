@@ -15,6 +15,10 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     timezone: str = "{{ cookiecutter.timezone }}"
     public_base_url: str = "http://localhost:{{ cookiecutter.frontend_port }}"
+    # Bearer token for POST /tasks/periodic/{cadence} (Cloud Scheduler). Empty = endpoint off.
+    tasks_token: str = ""
+    # In-process scheduler thread for docker compose. Off in the cloud (Cloud Scheduler fires).
+    scheduler_enabled: bool = False
 
     database_url: str = "postgresql+psycopg://app:app@localhost:{{ cookiecutter.db_port }}/app"
     database_sync_url: str = "postgresql+psycopg://app:app@localhost:{{ cookiecutter.db_port }}/app"

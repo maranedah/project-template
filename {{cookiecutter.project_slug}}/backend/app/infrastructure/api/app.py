@@ -5,7 +5,8 @@ layer, so tests inject in-memory twins; the deployable app is wired in app.compo
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from contextlib import AbstractAsyncContextManager
 
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -34,8 +35,13 @@ _STATUS: list[tuple[type[DomainError], int]] = [
 ]
 
 
-def create_app(service: ItemService, *, routers: Sequence[APIRouter] = ()) -> FastAPI:
-    app = FastAPI(title="{{ cookiecutter.project_name }} backend")
+def create_app(
+    service: ItemService,
+    *,
+    routers: Sequence[APIRouter] = (),
+    lifespan: Callable[[FastAPI], AbstractAsyncContextManager[None]] | None = None,
+) -> FastAPI:
+    app = FastAPI(title="{{ cookiecutter.project_name }} backend", lifespan=lifespan)
     app.include_router(build_router(service))
     for router in routers:
         app.include_router(router)

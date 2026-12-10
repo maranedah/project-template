@@ -17,7 +17,9 @@ packages = ["app"]
 
 [tool.pytest.ini_options]
 # unittest.TestCase classes, executed in parallel by pytest-xdist.
-addopts = "-ra -n auto"
+# Integration tests (real Postgres) are deselected here; run them with `make test-integration`.
+addopts = "-ra -n auto -m 'not integration'"
+markers = ["integration: needs Postgres (make test-integration)"]
 testpaths = ["tests"]
 
 [tool.ruff]
