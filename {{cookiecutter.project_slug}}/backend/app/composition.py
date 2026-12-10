@@ -34,6 +34,7 @@ from app.domain.mail import Mailer
 from app.infrastructure.mail.factory import build_mailer
 from app.infrastructure.mail.outbox import SqlMailOutbox
 {%- endif %}
+
 # isort: split
 {% if cookiecutter.auth == "password" -%}
 {% if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" -%}
@@ -55,7 +56,9 @@ from app.infrastructure.auth.entra import EntraProvider
 {%- if cookiecutter.mail != "none" %}
 from app.infrastructure.auth.mail_notifier import MailPasswordResetNotifier
 {%- endif %}
+{%- if cookiecutter.mail == "none" %}
 from app.infrastructure.auth.notifier import ReturnLinkPasswordResetNotifier
+{%- endif %}
 from app.infrastructure.auth.passwords import Argon2PasswordHasher
 from app.infrastructure.auth.routes import build_auth_router
 from app.infrastructure.auth.routes_admin import build_admin_router
