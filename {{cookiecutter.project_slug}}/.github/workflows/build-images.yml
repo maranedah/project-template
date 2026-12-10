@@ -1,60 +1,196 @@
 # Reusable image builds. Deploy-time optimizations:
-#   - paths-filter: an image only rebuilds when its context changed (docs-only pushes
-#     build nothing).
-#   - buildx + GHA layer cache: dependency layers come from cache across runs.
-# FILL on first deploy: registry login + push (Artifact Registry), tags :sha + :latest.
+#   - only images whose context changed since the last green run build (main.yaml
+#     `changes`), plus any image the environment has never deployed;
+#   - the frontend builds on the runner (node_modules cached by actions/cache) and is
+#     packed with the runtime-only Dockerfile.ci by a plain `docker build`: BuildKit's
+#     GHA layer cache reported CACHED but did not return the blobs, so npm ran again
+#     (146 s). Backend and migrations images use buildx with the registry cache.
+# With push=true: keyless auth (WIF), push to Artifact Registry tagged :<sha>. Images run
+# here in parallel with the checks, so they are NOT deployable yet: deploy.yml pins them by
+# digest and moves the :<environment> tag only after every check passed and the apply
+# succeeded. Also mirrors postgres:16 for the DB VM, which has no internet access.
 name: build-images
 
 on:
   workflow_call:
+    inputs:
+      push:
+        required: true
+        type: boolean
+      environment:
+        required: true
+        type: string
+      backend:
+        required: true
+        type: boolean
+      migrate:
+        required: true
+        type: boolean
+      frontend:
+        required: true
+        type: boolean
 
 jobs:
-  changes:
-    runs-on: ubuntu-latest
-    outputs:
-      backend: ${{ steps.filter.outputs.backend }}
-      db: ${{ steps.filter.outputs.db }}
-      frontend: ${{ steps.filter.outputs.frontend }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dorny/paths-filter@v3
-        id: filter
-        with:
-          filters: |
-            backend:
-              - 'backend/**'
-              - '!backend/db/**'
-            db:
-              - 'backend/db/**'
-            frontend:
-              - 'frontend/**'
-              - '!frontend/e2e/**'   # e2e suite doesn't ship in the image
-
   build:
-    needs: changes
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # WIF keyless auth
     strategy:
       matrix:
         include:
           - name: backend
             context: ./backend
-            changed: ${{ needs.changes.outputs.backend }}
-          - name: db
+          - name: migrate
             context: ./backend/db
-            changed: ${{ needs.changes.outputs.db }}
           - name: frontend
             context: ./frontend
-            changed: ${{ needs.changes.outputs.frontend }}
+            prebuilt: true # vite build on the runner, then frontend/Dockerfile.ci
     steps:
       - uses: actions/checkout@v4
-        if: matrix.changed == 'true'
+        with:
+          sparse-checkout: |
+            ${{ matrix.context }}
+            .github
+
+      - name: Project constants and target project
+        env:
+          PROJECT_DEV: ${{ secrets.GCP_PROJECT_ID_DEV }}
+          PROJECT_PROD: ${{ secrets.GCP_PROJECT_ID_PROD }}
+        run: |
+          cat .github/project.env >> "$GITHUB_ENV"
+          if [ "${{ inputs.environment }}" = "prod" ]; then p="$PROJECT_PROD"; else p="$PROJECT_DEV"; fi
+          echo "GCP_PROJECT_ID=$p" >> "$GITHUB_ENV"
+
+      # An access token for the registry API: no gcloud start-up on the critical path.
+      - uses: google-github-actions/auth@v2
+        id: auth
+        if: inputs.push
+        with:
+          workload_identity_provider: ${{ inputs.environment == 'prod' && secrets.GCP_WIF_PROVIDER_PROD || secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ inputs.environment == 'prod' && secrets.GCP_WIF_SERVICE_ACCOUNT_PROD || secrets.GCP_WIF_SERVICE_ACCOUNT }}
+          token_format: access_token
+
+      - name: Decide whether ${{ matrix.name }} needs a build
+        id: decide
+        env:
+          CHANGED: ${{ inputs[matrix.name] }}
+          PUSH: ${{ inputs.push }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          IMAGE="${REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/${PREFIX}/${{ matrix.name }}"
+          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
+          exists() {   # HEAD on the registry API (v2) for <image>:<tag>
+            curl -fsS -o /dev/null -I -H "Authorization: Bearer ${TOKEN}" \
+              -H "Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json" \
+              "https://${REGION}-docker.pkg.dev/v2/${GCP_PROJECT_ID}/${PREFIX}/${{ matrix.name }}/manifests/$1"
+          }
+          build=false
+          if [ "$CHANGED" = "true" ]; then build=true
+          elif [ "$PUSH" = "true" ] && ! exists "${ENVIRONMENT}" 2>/dev/null; then
+            build=true   # never deployed to this environment
+          fi
+          echo "build=${build}" >> "$GITHUB_OUTPUT"
+          echo "${{ matrix.name }}: build=${build} (changed=${CHANGED})"
+
+      - name: Registry login
+        if: inputs.push && steps.decide.outputs.build == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGION }}-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.auth.outputs.access_token }}
+
+      # Frontend: the production build runs on the runner, where node_modules (keyed by
+      # the lockfile, as in checks) survive between runs; inside Docker they started from
+      # nothing. Only `vite build` runs here: tsc is in checks (parallel), off this path.
+      - uses: actions/setup-node@v4
+        if: matrix.prebuilt && steps.decide.outputs.build == 'true'
+        with:
+          node-version: 20
+
+      - name: Restore node_modules (and the Vite cache inside it)
+        id: modules
+        if: matrix.prebuilt && steps.decide.outputs.build == 'true'
+        uses: actions/cache@v4
+        with:
+          path: frontend/node_modules
+          key: node-modules-${{ runner.os }}-node20-${{ hashFiles('frontend/package-lock.json') }}
+
+      - name: Vite production build
+        id: prebuilt
+        if: matrix.prebuilt && steps.decide.outputs.build == 'true'
+        working-directory: frontend
+        run: |
+          [ "${{ steps.modules.outputs.cache-hit }}" = "true" ] || npm ci --no-audit --no-fund
+          npx vite build
+          ctx="$RUNNER_TEMP/frontend-image"
+          mkdir -p "$ctx"
+          cp Dockerfile.ci "$ctx/Dockerfile"
+          cp nginx.conf.template "$ctx/"
+          cp -r dist "$ctx/dist"
+          echo "context=$ctx" >> "$GITHUB_OUTPUT"
+
+      # The prebuilt frontend image is two COPY layers on nginx: plain docker build and
+      # push, without starting a BuildKit container (~20 s) or a layer cache.
+      - name: Pack and push the frontend image
+        if: matrix.prebuilt && steps.decide.outputs.build == 'true'
+        env:
+          IMAGE: ${{ steps.decide.outputs.image }}:${{ github.sha }}
+          PUSH: ${{ inputs.push }}
+        run: |
+          docker build -q -t "$IMAGE" "${{ steps.prebuilt.outputs.context }}"
+          [ "$PUSH" != "true" ] || docker push -q "$IMAGE"
+
       - uses: docker/setup-buildx-action@v3
-        if: matrix.changed == 'true'
+        if: ${{ !matrix.prebuilt && steps.decide.outputs.build == 'true' }}
+
       - name: Build ${{ matrix.name }}
-        if: matrix.changed == 'true'
+        if: ${{ !matrix.prebuilt && steps.decide.outputs.build == 'true' }}
         uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.context }}
-          push: false   # FILL on first deploy: push to Artifact Registry, tag with github.sha
-          cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,scope=${{ matrix.name }},mode=max
+          push: ${{ inputs.push }}
+          tags: ${{ steps.decide.outputs.image }}:${{ github.sha }}
+          # Layer cache in Artifact Registry (tag :buildcache, every layer, OCI manifest):
+          # no size-based eviction, and it outlives runners. Pull requests cannot
+          # authenticate (WIF accepts the deploy branches only) and use the GHA cache.
+          cache-from: ${{ inputs.push && format('type=registry,ref={0}:buildcache', steps.decide.outputs.image) || format('type=gha,scope={0}', matrix.name) }}
+          cache-to: ${{ inputs.push && format('type=registry,ref={0}:buildcache,mode=max,image-manifest=true,oci-mediatypes=true', steps.decide.outputs.image) || format('type=gha,scope={0},mode=max', matrix.name) }}
+
+  mirror-postgres:
+    if: inputs.push
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+
+      - name: Project constants and target project
+        env:
+          PROJECT_DEV: ${{ secrets.GCP_PROJECT_ID_DEV }}
+          PROJECT_PROD: ${{ secrets.GCP_PROJECT_ID_PROD }}
+        run: |
+          cat .github/project.env >> "$GITHUB_ENV"
+          if [ "${{ inputs.environment }}" = "prod" ]; then p="$PROJECT_PROD"; else p="$PROJECT_DEV"; fi
+          echo "GCP_PROJECT_ID=$p" >> "$GITHUB_ENV"
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ inputs.environment == 'prod' && secrets.GCP_WIF_PROVIDER_PROD || secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ inputs.environment == 'prod' && secrets.GCP_WIF_SERVICE_ACCOUNT_PROD || secrets.GCP_WIF_SERVICE_ACCOUNT }}
+
+      - name: Mirror postgres:16 into Artifact Registry (once)
+        run: |
+          IMAGE="${REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/${PREFIX}/postgres:16"
+          if gcloud artifacts docker images describe "$IMAGE" >/dev/null 2>&1; then
+            echo "already mirrored"; exit 0
+          fi
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          docker pull postgres:16
+          docker tag postgres:16 "$IMAGE"
+          docker push "$IMAGE"

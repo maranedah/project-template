@@ -11,5 +11,7 @@ COPY src/ src/
 RUN npm run build
 
 FROM nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY nginx.conf.template /etc/nginx/templates/default.conf.template
+# Compose defaults; Cloud Run overrides them (terraform/frontend/main.tf).
+ENV API_UPSTREAM=http://backend:8000 API_HOST=backend:8000 NGINX_RESOLVER=127.0.0.11
 COPY --from=build /build/dist /usr/share/nginx/html

@@ -1,0 +1,10 @@
+# syntax=docker/dockerfile:1
+# ── Runtime-only frontend image for CI ────────────────────────────────────────
+# The build workflow runs `npm run build` on the runner (node_modules and the Vite cache
+# restored by actions/cache), copies this file, nginx.conf.template and dist/ into one
+# directory and runs a plain `docker build` there: no BuildKit start-up, no npm inside
+# Docker. Same runtime stage as Dockerfile; keep the two in step.
+FROM nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
+COPY nginx.conf.template /etc/nginx/templates/default.conf.template
+ENV API_UPSTREAM=http://backend:8000 API_HOST=backend:8000 NGINX_RESOLVER=127.0.0.11
+COPY dist /usr/share/nginx/html

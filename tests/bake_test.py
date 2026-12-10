@@ -4,7 +4,7 @@ Usage: python tests/bake_test.py [profile ...]   (default: all profiles)
 
 Each profile is generated into .bake/<profile>/; the generated backend's requirements
 are installed into this repo's .venv, then ruff, import-linter, the docs lint and the
-unit tests run against it. Exits non-zero on the first failing profile, after printing
+unit tests run against it, then (when terraform is on PATH) terraform fmt/validate. Exits non-zero on the first failing profile, after printing
 which check failed.
 """
 
@@ -50,13 +50,29 @@ def check(project: Path) -> None:
     run([str(BIN / "python"), "-m", "pytest", "-q", "-p", "no:cacheprovider"], backend, env)
 
 
+def terraform_check(project: Path) -> None:
+    """fmt + validate the root and bootstrap layers (no backend, no credentials)."""
+    if shutil.which("terraform") is None:
+        print("  (skipping terraform checks: terraform not on PATH)", flush=True)
+        return
+    cache = BAKE / ".tf-plugins"
+    cache.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, "TF_PLUGIN_CACHE_DIR": str(cache), "TF_IN_AUTOMATION": "1"}
+    run(["terraform", "fmt", "-check", "-recursive"], project / "terraform", env)
+    for layer in (project / "terraform", project / "terraform" / "bootstrap"):
+        run(["terraform", "init", "-backend=false", "-input=false", "-no-color"], layer, env)
+        run(["terraform", "validate", "-no-color"], layer, env)
+
+
 def main() -> None:
     profiles = json.loads((ROOT / "tests" / "profiles.json").read_text())
     names = sys.argv[1:] or list(profiles)
     for name in names:
         start = time.monotonic()
         print(f"== {name}", flush=True)
-        check(bake(name, profiles[name]))
+        project = bake(name, profiles[name])
+        check(project)
+        terraform_check(project)
         print(f"== {name} OK ({time.monotonic() - start:.0f}s)", flush=True)
     print(f"all {len(names)} profile(s) OK")
 

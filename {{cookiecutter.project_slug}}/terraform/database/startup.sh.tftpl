@@ -1,0 +1,43 @@
+#!/bin/bash
+# Postgres VM startup (Container-Optimized OS; runs on every boot). Rendered by
+# terraform/database/main.tf. Same role as docker-compose.yml: owner app, password from
+# Secret Manager.
+set -euo pipefail
+DATA=/mnt/stateful_partition/${prefix}
+export HOME=$DATA
+mkdir -p "$DATA/pgdata"
+
+MD=http://metadata.google.internal/computeMetadata/v1
+token() {
+  curl -sf -H 'Metadata-Flavor: Google' "$MD/instance/service-accounts/default/token" \
+    | sed -E 's/.*"access_token":"([^"]+)".*/\1/'
+}
+secret() {
+  curl -sf -H "Authorization: Bearer $(token)" \
+    "https://secretmanager.googleapis.com/v1/projects/${project_id}/secrets/$1/versions/latest:access" \
+    | tr -d '\n ' | sed -E 's/.*"data":"([^"]+)".*/\1/' | base64 -d
+}
+
+DB_PW=""
+for i in $(seq 1 30); do
+  DB_PW=$(secret ${prefix}-db-password || true)
+  [ -n "$DB_PW" ] && break
+  echo "${prefix}: secret not available (attempt $i)"; sleep 10
+done
+[ -n "$DB_PW" ] || { echo "${prefix}: no DB password"; exit 1; }
+
+docker-credential-gcr configure-docker --registries=${registry}
+for i in $(seq 1 30); do
+  docker pull ${image} && break
+  echo "${prefix}: image pull failed (attempt $i)"; sleep 10
+done
+
+iptables -C INPUT -p tcp --dport 5432 -j ACCEPT 2>/dev/null \
+  || iptables -A INPUT -p tcp --dport 5432 -j ACCEPT
+
+docker rm -f postgres >/dev/null 2>&1 || true
+docker run -d --name postgres --restart unless-stopped --network host \
+  -v "$DATA/pgdata:/var/lib/postgresql/data" \
+  -e POSTGRES_USER=app -e POSTGRES_DB=app -e POSTGRES_PASSWORD="$DB_PW" \
+  ${image} postgres -c max_connections=80 -c shared_buffers=128MB
+echo "${prefix}: postgres started"

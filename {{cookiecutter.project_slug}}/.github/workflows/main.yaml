@@ -1,41 +1,162 @@
 # Composer: every child is a reusable workflow (workflow_call + secrets: inherit).
-# Flow: feat/** push → checks+build (validation only). develop push → deploy dev → e2e.
-# PR develop→main → checks+build (merge gate). main merge → deploy prod → e2e.
-# Task completion = this run green on the feature branch (gh run watch).
+#   PR -> develop | main ─► changes, checks ‖ integration ‖ build-images (no push)
+#   push develop ───────► changes, checks ‖ integration ‖ build-images (push) ─► deploy dev ─► smoke
+#   push main ──────────► the same; build + deploy prod stay inert until a prod project
+#                         exists (repository variable PROD_DEPLOY=true plus the
+#                         GCP_PROJECT_ID_PROD / E2E_BASE_URL_PROD secrets).
+# Images build in parallel with the checks, but nothing deploys unless every check passed.
+# The full Selenium suite is e2e-cloud.yml (non-blocking, after a green run on develop).
+# Task completion = this run green on the branch (gh run watch).
 name: CI/CD
 
 on:
   push:
-    branches: [main, develop, "feat/**"]
+    branches: [develop, main]
   pull_request:
-    branches: [main]
+    branches: [develop, main]
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: Run migrations and the seed (e.g. after recreating the DB VM)
+        type: boolean
+        default: false
+      force:
+        description: Treat every path as changed (rebuild images, apply terraform)
+        type: boolean
+        default: false
+      verify:
+        description: Run the verify-integrations job after the rollout
+        type: boolean
+        default: false
 
-# One run per branch; superseded runs are cancelled early (saves runner time).
+# Reusable workflows cannot raise the caller's token permissions: grant what build-images
+# and deploy need for keyless GCP auth (OIDC token) here; actions:read finds the last
+# green run.
+permissions:
+  contents: read
+  id-token: write
+  actions: read
+
+# One run per branch. A superseded run is cancelled early, except on the deploying
+# branches: cancelling a terraform apply half-way leaves the state locked.
 concurrency:
-  group: deploy-${{ github.ref_name }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/main' }}
 
 jobs:
+  # What changed since the last green run of this branch (push) or the PR base. Comparing
+  # with the last green run, not the previous push, keeps a change whose deploy failed
+  # pending until it deploys.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.diff.outputs.backend }}
+      migrate: ${{ steps.diff.outputs.migrate }}
+      frontend: ${{ steps.diff.outputs.frontend }}
+      terraform: ${{ steps.diff.outputs.terraform }}
+      run-migrations: ${{ steps.diff.outputs.run-migrations }}
+      seed: ${{ steps.diff.outputs.seed }}
+    steps:
+      # The compare API instead of a checkout: a few seconds, no clone.
+      - name: Diff against the last green run
+        id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          FORCE: ${{ inputs.force || false }}
+          SEED: ${{ inputs.seed || false }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            base="$PR_BASE"
+          else
+            # Filter on conclusion here: the API's status=success filter lags behind and
+            # skipped a just-finished green run.
+            base=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/main.yaml/runs?branch=${GITHUB_REF_NAME}&per_page=30" \
+              --jq "[.workflow_runs[] | select(.conclusion == \"success\" and .id != ${GITHUB_RUN_ID})][0].head_sha // empty")
+          fi
+          todo=false; files=""
+          if [ "$FORCE" = "true" ] || [ -z "$base" ]; then
+            todo=true
+          elif ! files=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${base}...${GITHUB_SHA}" \
+              --jq '.files[].filename'); then
+            todo=true   # unknown base (e.g. rewritten history)
+          elif [ "$(printf '%s\n' "$files" | grep -c .)" -ge 300 ]; then
+            todo=true   # the compare API lists at most 300 files
+          fi
+          if [ "$todo" = "true" ]; then
+            echo "base: none (everything counts as changed)"
+          else
+            echo "base: $base"; printf '%s\n' "$files" | sed 's/^/  /'
+          fi
+          hay() { [ "$todo" = "true" ] || echo "$files" | grep -Eq "$1"; }
+          out() { if hay "$2"; then echo "$1=true"; else echo "$1=false"; fi >> "$GITHUB_OUTPUT"; }
+          # Image inputs: what each Dockerfile copies.
+          out backend '^backend/(app/|requirements\.txt|pyproject\.toml|Dockerfile|logging\.yaml)'
+          out migrate '^backend/db/'
+          out frontend '^frontend/(src/|index\.html|package\.json|package-lock\.json|vite\.config\.ts|tsconfig\.json|nginx\.conf\.template|Dockerfile)'
+          out terraform '^terraform/'
+          out run-migrations '^backend/db/|^terraform/database/'
+          out seed '^backend/app/seed|^backend/db/migrations/|^terraform/database/'
+          if [ "$SEED" = "true" ]; then
+            echo "run-migrations=true" >> "$GITHUB_OUTPUT"; echo "seed=true" >> "$GITHUB_OUTPUT"
+          fi
+          cat "$GITHUB_OUTPUT"
+
   checks:
     uses: ./.github/workflows/checks.yml
     secrets: inherit
 
-  build-images:
-    needs: [checks]
-    uses: ./.github/workflows/build-images.yml
+  integration:
+    uses: ./.github/workflows/integration.yml
     secrets: inherit
 
-  deploy:
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
-    needs: [build-images]
+  build-images:
+    needs: [changes]
+    uses: ./.github/workflows/build-images.yml
+    with:
+      push: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/develop' || (github.ref == 'refs/heads/main' && vars.PROD_DEPLOY == 'true')) }}
+      environment: ${{ github.ref == 'refs/heads/main' && 'prod' || 'dev' }}
+      backend: ${{ needs.changes.outputs.backend == 'true' }}
+      migrate: ${{ needs.changes.outputs.migrate == 'true' }}
+      frontend: ${{ needs.changes.outputs.frontend == 'true' }}
+    secrets: inherit
+
+  deploy-dev:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/develop'
+    needs: [changes, checks, integration, build-images]
     uses: ./.github/workflows/deploy.yml
     with:
-      environment: ${{ github.ref == 'refs/heads/main' && 'prod' || 'dev' }}
+      environment: dev
+      terraform: ${{ needs.changes.outputs.terraform == 'true' }}
+      migrate: ${{ needs.changes.outputs.run-migrations == 'true' }}
+      seed: ${{ needs.changes.outputs.seed == 'true' }}
+      verify: ${{ inputs.verify || false }}
     secrets: inherit
 
-  e2e:
-    needs: [deploy]
+  smoke-dev:
+    needs: [deploy-dev]
     uses: ./.github/workflows/e2e.yml
     with:
-      environment: ${{ github.ref == 'refs/heads/main' && 'prod' || 'dev' }}
+      environment: dev
+    secrets: inherit
+
+  # Inert until a prod project exists (docs/03-technical/05-deployment/02-terraform.md).
+  deploy-prod:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PROD_DEPLOY == 'true'
+    needs: [changes, checks, integration, build-images]
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: prod
+      terraform: ${{ needs.changes.outputs.terraform == 'true' }}
+      migrate: ${{ needs.changes.outputs.run-migrations == 'true' }}
+      seed: false
+      verify: ${{ inputs.verify || false }}
+    secrets: inherit
+
+  smoke-prod:
+    needs: [deploy-prod]
+    uses: ./.github/workflows/e2e.yml
+    with:
+      environment: prod
     secrets: inherit

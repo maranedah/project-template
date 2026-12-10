@@ -1,5 +1,6 @@
-# Reusable E2E vs a deployed environment. Chrome ships on ubuntu-latest runners;
-# Selenium Manager resolves the driver. Screenshots always upload as artifacts.
+# Reusable smoke test of a deployed environment through its public URL (`make smoke`):
+# the SPA is served and the frontend → backend path answers. The full Selenium suite runs
+# afterwards, non-blocking, in e2e-cloud.yml.
 # Skips gracefully until the environment URL secret exists (E2E_BASE_URL_DEV/PROD).
 name: e2e
 
@@ -11,35 +12,23 @@ on:
         type: string
 
 jobs:
-  selenium:
+  smoke:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
       - name: Resolve target URL
         id: target
-        run: echo "url=${{ inputs.environment == 'prod' && secrets.E2E_BASE_URL_PROD || secrets.E2E_BASE_URL_DEV }}" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/setup-python@v5
-        if: steps.target.outputs.url != ''
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: frontend/e2e/requirements.txt
-
-      - name: Run suite (parallel)
-        if: steps.target.outputs.url != ''
         env:
-          E2E_BASE_URL: ${{ steps.target.outputs.url }}
-        working-directory: frontend/e2e
+          URL_DEV: ${{ secrets.E2E_BASE_URL_DEV }}
+          URL_PROD: ${{ secrets.E2E_BASE_URL_PROD }}
         run: |
-          pip install -r requirements.txt
-          pytest -n auto
+          if [ "${{ inputs.environment }}" = "prod" ]; then url="$URL_PROD"; else url="$URL_DEV"; fi
+          echo "url=${url}" >> "$GITHUB_OUTPUT"
 
-      - name: Upload screenshots
-        if: always() && steps.target.outputs.url != ''
-        uses: actions/upload-artifact@v4
+      - uses: actions/checkout@v4
+        if: steps.target.outputs.url != ''
         with:
-          name: e2e-screenshots-${{ inputs.environment }}
-          path: frontend/e2e/screenshots/
-          retention-days: 7
+          sparse-checkout: Makefile
+
+      - name: Smoke
+        if: steps.target.outputs.url != ''
+        run: make smoke BASE_URL="${{ steps.target.outputs.url }}"
