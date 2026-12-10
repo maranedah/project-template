@@ -58,6 +58,7 @@ LAYER_PATHS: dict[str, list[str]] = {
         "frontend/src/api/auth.ts",
         "frontend/src/lib/AuthContext.tsx",
         "frontend/src/components/pages/LoginPage.tsx",
+        "frontend/src/components/pages/LoginPage.css",
         "frontend/src/components/organisms/RequireAuth.tsx",
         "frontend/src/components/molecules/UserMenu.tsx",
         "frontend/src/components/molecules/LoginForm.tsx",

@@ -1,11 +1,22 @@
 from __future__ import annotations
 
+{% if cookiecutter.auth == "password" -%}
+from conftest import ADMIN_EMAIL, ADMIN_PASSWORD
 from pages.base_page import BasePage
+from pages.login_page import LoginPage, get_with_retry
+{% else -%}
+from pages.base_page import BasePage
+{% endif %}
 
 
 class HomePage(BasePage):
     def open(self, base_url: str) -> None:
+{%- if cookiecutter.auth == "password" %}
+        get_with_retry(self.driver, base_url)
+        LoginPage(self.driver).sign_in_if_needed(ADMIN_EMAIL, ADMIN_PASSWORD)
+{%- else %}
         self.driver.get(base_url)
+{%- endif %}
         self.visible("item-form")
 
     def add_item(self, name: str) -> None:
