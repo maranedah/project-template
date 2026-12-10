@@ -84,11 +84,31 @@ class Settings(BaseSettings):
 {%- if cookiecutter.use_storage == "yes" %}
 
     # ── storage ──
+    # S3 API: MinIO locally, GCS through HMAC keys, or AWS S3 (docs/…/02-connectors.md).
+    storage_endpoint: str = "http://localhost:{{ cookiecutter.storage_port }}"  # "" = AWS S3
+    storage_bucket: str = "{{ cookiecutter.resource_prefix }}-files"
+    storage_access_key: str = "minio"  # "" = boto3 default credential chain
+    storage_secret_key: str = "minio-secret"  # SECRET
+    storage_region: str = "us-east-1"
+    # Host used to sign download URLs when browsers reach the store at another address than
+    # the backend does (compose: minio:9000 inside, localhost:<port> outside). "" = endpoint.
+    storage_public_endpoint: str = ""
+    backup_prefix: str = "backups"
     # ── end storage ──
 {%- endif %}
 {%- if cookiecutter.use_firmagob == "yes" %}
 
     # ── signature ──
+    # FirmaGob API v2 (docs/03-technical/01-project-organization/05-firmagob.md).
+    firmagob_environment: str = "simulator"  # simulator | test | production
+    firmagob_base_url: str = "http://localhost:{{ cookiecutter.signature_port }}/firma/v2"
+    firmagob_api_token: str = "fake-key"  # SECRET (api_token_key)
+    firmagob_secret: str = "fake-firmagob-secret"  # SECRET (HS256 key of the JWT)
+    firmagob_entity: str = "Subsecretaría General de la Presidencia"
+    firmagob_purpose_attended: str = "Propósito General"
+    firmagob_purpose_unattended: str = "Desatendido"
+    firmagob_test_run: str = ""  # published RUN that signs for anyone; never in production
+    firmagob_timeout_seconds: float = 30.0
     # ── end signature ──
 {%- endif %}
 

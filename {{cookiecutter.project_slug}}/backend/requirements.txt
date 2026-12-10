@@ -27,6 +27,7 @@ cryptography==51.0.1
 {%- endif %}
 {%- if cookiecutter.use_storage == "yes" %}
 # ── storage ──
+boto3==1.44.23
 # ── end storage ──
 {%- endif %}
 {%- if cookiecutter.use_firmagob == "yes" %}

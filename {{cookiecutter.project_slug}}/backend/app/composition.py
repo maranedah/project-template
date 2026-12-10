@@ -34,6 +34,22 @@ from app.domain.mail import Mailer
 from app.infrastructure.mail.factory import build_mailer
 from app.infrastructure.mail.outbox import SqlMailOutbox
 {%- endif %}
+{%- if cookiecutter.use_storage == "yes" %}
+
+# isort: off
+from app.application.backup import BackupService
+from app.application.files import FileService
+from app.infrastructure.storage.pg_dump import PgDumpDumper
+from app.infrastructure.storage.s3 import S3FileStorage
+# isort: on
+{%- endif %}
+{%- if cookiecutter.use_firmagob == "yes" %}
+
+# isort: off
+from app.application.signature import SignatureService
+from app.infrastructure.signature.firmagob import FirmaGobSigner
+# isort: on
+{%- endif %}
 
 # isort: split
 {% if cookiecutter.auth == "password" -%}
@@ -113,6 +129,37 @@ def build_job_queue(settings: Settings, engine: Engine) -> PostgresJobQueue:
 
 
 # ── builders: layers ──
+{%- if cookiecutter.use_storage == "yes" %}
+
+
+def build_file_storage(settings: Settings) -> S3FileStorage:
+    return S3FileStorage(
+        bucket=settings.storage_bucket,
+        endpoint=settings.storage_endpoint or None,
+        access_key=settings.storage_access_key or None,
+        secret_key=settings.storage_secret_key or None,
+        region=settings.storage_region,
+        public_endpoint=settings.storage_public_endpoint or None,
+    )
+
+
+def build_file_service(settings: Settings) -> FileService:
+    return FileService(build_file_storage(settings))
+
+
+def build_backup_service(settings: Settings) -> BackupService:
+    return BackupService(
+        PgDumpDumper(settings.database_url),
+        build_file_storage(settings),
+        prefix=settings.backup_prefix,
+    )
+{%- endif %}
+{%- if cookiecutter.use_firmagob == "yes" %}
+
+
+def build_signature_service(settings: Settings, audit: AuditService | None = None) -> SignatureService:
+    return SignatureService(FirmaGobSigner.from_settings(settings), audit)
+{%- endif %}
 {%- if cookiecutter.mail != "none" %}
 
 
@@ -241,10 +288,21 @@ def build_api() -> FastAPI:
 {%- endif %}
 {%- if cookiecutter.use_storage == "yes" %}
     # ── storage ──
+    # No routes ship with the layer: build_file_service(settings) where a feature needs files.
+    # Daily dump to the bucket; `python -m app.backup` runs the same service by hand.
+    backups = build_backup_service(settings)
+
+    def run_backup() -> dict[str, object]:
+        result = backups.run()
+        return {"key": result.key, "size": result.size}
+
+    runner.registry.register("database_backup", Cadence.DAILY, run_backup)
     # ── end storage ──
 {%- endif %}
 {%- if cookiecutter.use_firmagob == "yes" %}
     # ── signature ──
+    # No routes ship with the layer: build_signature_service(settings, audit) where a feature
+    # signs; each request lands in the audit log as signature.sign / signature.fail.
     # ── end signature ──
 {%- endif %}
     app = create_app(
