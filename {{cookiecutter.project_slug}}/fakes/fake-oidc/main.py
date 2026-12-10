@@ -261,7 +261,7 @@ def cu_userinfo(authorization: str = Header(default="")) -> dict[str, object]:
     }
 
 
-@app.get("/claveunica/api/v1/accounts/app/logout")
+@app.get("/claveunica/api/v1/accounts/app/logout", response_model=None)
 def cu_logout(redirect: str = "") -> RedirectResponse | JSONResponse:
     _STATE["logouts"] += 1
     if redirect.startswith(("http://", "https://")):

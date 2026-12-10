@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import sys
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -21,6 +22,7 @@ def load_fake() -> TestClient:
     spec = importlib.util.spec_from_file_location("fake_oidc_main", FAKE_MAIN)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclasses look the module up
     spec.loader.exec_module(module)
     return TestClient(module.app, base_url="http://fake-oidc:9100", follow_redirects=False)
 

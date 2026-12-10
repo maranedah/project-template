@@ -8,9 +8,10 @@ Off at runtime until `APP_ENTRA_CLIENT_ID` is set.
 
 from __future__ import annotations
 
-import httpx
 from typing import Any
 from urllib.parse import urlencode
+
+import httpx
 
 from app.domain.auth import IdentityRejectedError, OidcIdentity
 from app.domain.errors import ConnectorError

@@ -21,6 +21,7 @@ from app.domain.auth import (
 from app.domain.clock import Clock
 from app.domain.errors import AuthenticationError, ConflictError, NotFoundError
 from app.domain.identity import (
+    VALIDITY,
     AuthMethod,
     Principal,
     Role,
@@ -31,7 +32,6 @@ from app.domain.identity import (
     SignInOutcome,
     User,
     UserStatus,
-    VALIDITY,
     normalize_email,
     normalize_run,
     validate_password,

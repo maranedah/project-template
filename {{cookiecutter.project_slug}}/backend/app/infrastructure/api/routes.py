@@ -5,20 +5,22 @@ from __future__ import annotations
 
 from datetime import datetime
 
+{% if cookiecutter.auth == "password" -%}
+from fastapi import APIRouter, Depends
+{% else -%}
 from fastapi import APIRouter
-{%- if cookiecutter.auth == "password" %}
-from fastapi import Depends
-{%- endif %}
+{% endif -%}
 from pydantic import BaseModel
 
-from app.application.item_service import ItemService
-{%- if cookiecutter.auth == "password" %}
+{% if cookiecutter.auth == "password" -%}
 from app.application.auth import actor_of
+{% endif -%}
+from app.application.item_service import ItemService
+{% if cookiecutter.auth == "password" -%}
 from app.domain.identity import Principal
 from app.domain.permissions import P
 from app.infrastructure.auth.deps import require_permission
-{%- endif %}
-
+{% endif %}
 
 class ItemIn(BaseModel):
     name: str

@@ -11,7 +11,7 @@ from tests.auth.support import make_harness
 AUTHORITY = "http://fake-oidc:9100/entra/fake-tenant/v2.0"
 
 
-def provider(fake, tenant: str = "fake-tenant") -> EntraProvider:  # noqa: ANN001
+def provider(fake, tenant: str = "fake-tenant") -> EntraProvider:
     return EntraProvider(
         authority=AUTHORITY, client_id="cid", client_secret="x", tenant_id=tenant,
         transport=FakeTransport(fake),

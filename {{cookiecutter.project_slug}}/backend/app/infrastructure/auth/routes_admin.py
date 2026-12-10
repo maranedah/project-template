@@ -7,8 +7,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
-from app.application.auth import AuthService
-from app.application.auth import actor_of
+from app.application.auth import AuthService, actor_of
 from app.domain.identity import AuthMethod, Principal, Role, User, UserStatus
 from app.domain.permissions import P
 from app.infrastructure.auth.deps import get_auth, require_permission

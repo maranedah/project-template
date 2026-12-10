@@ -6,8 +6,7 @@ import itertools
 from dataclasses import replace
 from datetime import datetime
 
-from app.domain.errors import ConflictError
-from app.domain.errors import AuthenticationError
+from app.domain.errors import AuthenticationError, ConflictError
 from app.domain.identity import Role, SessionRecord, SetPasswordToken, SignInEvent, User
 from app.domain.permissions import DEFAULT_ROLES, PERMISSIONS
 

@@ -232,7 +232,7 @@ class AdminTests(unittest.TestCase):
 
     def test_claveunica_account_needs_a_valid_run(self) -> None:
         with self.assertRaises(ValidationError):
-            self.h.auth.create_user(email="c@example.com", name="C", auth_method=AuthMethod.CLAVEUNICA, run="1-9")
+            self.h.auth.create_user(email="c@example.com", name="C", auth_method=AuthMethod.CLAVEUNICA, run="1-8")
         user = self.h.auth.create_user(
             email="c@example.com", name="C", auth_method=AuthMethod.CLAVEUNICA, run="44.444.444-4"
         )

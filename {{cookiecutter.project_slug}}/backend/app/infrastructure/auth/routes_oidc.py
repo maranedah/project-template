@@ -38,7 +38,7 @@ def build_oidc_router(
         return response
 
     @router.get("/{provider}/start")
-    def start(provider: str, next: str | None = None) -> RedirectResponse:  # noqa: A002
+    def start(provider: str, next: str | None = None) -> RedirectResponse:
         started = oidc.start(provider, redirect_uri(provider))
         response = RedirectResponse(started.url, status_code=302)
         cookie = StateCookie(provider, started.state, started.nonce, safe_next(next))

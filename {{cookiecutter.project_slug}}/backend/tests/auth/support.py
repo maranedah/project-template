@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from fastapi.testclient import TestClient
 
@@ -14,14 +14,14 @@ from app.application.auth import AuthDeps, AuthPolicy, AuthService
 from app.application.item_service import ItemService
 from app.domain.audit import AuditFilter
 from app.domain.clock import FixedClock
-from app.domain.pagination import PageParams
 from app.domain.identity import User
+from app.domain.pagination import PageParams
 from app.infrastructure.api.app import create_app
 from app.infrastructure.auth.deps import install
 from app.infrastructure.auth.memory import (
-    InMemorySetPasswordTokenRepository,
     InMemoryRoleRepository,
     InMemorySessionRepository,
+    InMemorySetPasswordTokenRepository,
     InMemorySignInEventRepository,
     InMemoryUserRepository,
 )

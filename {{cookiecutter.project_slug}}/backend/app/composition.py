@@ -34,16 +34,34 @@ from app.domain.mail import Mailer
 from app.infrastructure.mail.factory import build_mailer
 from app.infrastructure.mail.outbox import SqlMailOutbox
 {%- endif %}
-{%- if cookiecutter.auth == "password" %}
+# isort: split
+{% if cookiecutter.auth == "password" -%}
+{% if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" -%}
+import secrets
+
+{% endif -%}
 from app.application.auth import AuthDeps, AuthPolicy, AuthService
+{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" %}
+from app.application.auth_oidc import OidcSignIn
+from app.domain.auth import OidcProvider
+{%- endif %}
+{%- if cookiecutter.use_claveunica == "yes" %}
+from app.infrastructure.auth.claveunica import ClaveUnicaProvider
+{%- endif %}
 from app.infrastructure.auth.deps import install as install_auth
-from app.infrastructure.auth.notifier import ReturnLinkPasswordResetNotifier
+{%- if cookiecutter.use_entra == "yes" %}
+from app.infrastructure.auth.entra import EntraProvider
+{%- endif %}
 {%- if cookiecutter.mail != "none" %}
 from app.infrastructure.auth.mail_notifier import MailPasswordResetNotifier
 {%- endif %}
+from app.infrastructure.auth.notifier import ReturnLinkPasswordResetNotifier
 from app.infrastructure.auth.passwords import Argon2PasswordHasher
 from app.infrastructure.auth.routes import build_auth_router
 from app.infrastructure.auth.routes_admin import build_admin_router
+{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" %}
+from app.infrastructure.auth.routes_oidc import build_oidc_router
+{%- endif %}
 from app.infrastructure.auth.sql import (
     SqlRoleRepository,
     SqlSessionRepository,
@@ -51,20 +69,8 @@ from app.infrastructure.auth.sql import (
     SqlSignInEventRepository,
     SqlUserRepository,
 )
-{%- endif %}
-{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" %}
-import secrets
 
-from app.application.auth_oidc import OidcSignIn
-from app.domain.auth import OidcProvider
-from app.infrastructure.auth.routes_oidc import build_oidc_router
-{%- endif %}
-{%- if cookiecutter.use_entra == "yes" %}
-from app.infrastructure.auth.entra import EntraProvider
-{%- endif %}
-{%- if cookiecutter.use_claveunica == "yes" %}
-from app.infrastructure.auth.claveunica import ClaveUnicaProvider
-{%- endif %}
+{% endif -%}
 # ── end imports ──
 
 

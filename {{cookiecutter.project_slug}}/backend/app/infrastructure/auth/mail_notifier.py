@@ -16,14 +16,18 @@ from app.infrastructure.auth.notifier import Attachable
 _TEXT = {
     SetPasswordPurpose.RESET: (
         "Restablecer su contraseña",
-        "Recibimos una solicitud para restablecer su contraseña en {app}.\n\n"
-        "Defina una nueva con este enlace (sirve una sola vez y vence en {valid}):\n{link}\n\n"
-        "Si usted no la pidió, ignore este mensaje: su contraseña actual no cambia.",
+        (
+            "Recibimos una solicitud para restablecer su contraseña en {app}.\n\n"
+            "Defina una nueva con este enlace (sirve una sola vez y vence en {valid}):\n{link}\n\n"
+            "Si usted no la pidió, ignore este mensaje: su contraseña actual no cambia."
+        ),
     ),
     SetPasswordPurpose.INVITE: (
         "Invitación a {app}",
-        "Se creó una cuenta para usted en {app}.\n\n"
-        "Defina su contraseña con este enlace (sirve una sola vez y vence en {valid}):\n{link}",
+        (
+            "Se creó una cuenta para usted en {app}.\n\n"
+            "Defina su contraseña con este enlace (sirve una sola vez y vence en {valid}):\n{link}"
+        ),
     ),
 }
 _VALID = {SetPasswordPurpose.RESET: "60 minutos", SetPasswordPurpose.INVITE: "72 horas"}
