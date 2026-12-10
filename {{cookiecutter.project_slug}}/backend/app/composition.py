@@ -1,8 +1,14 @@
 """Wiring root: the ONLY module (with worker.py) that assembles adapters into
-services. Everything else depends on ports, never on concrete adapters."""
+services. Everything else depends on ports, never on concrete adapters.
+
+One block per layer. Each optional layer builds its adapters and services inside its own
+cookiecutter `{% raw %}{% if %}{% endraw %}` block and appends its routers to `routers`; create_app
+mounts them. Keep the blocks in this order: core, mail, auth, storage, signature.
+"""
 
 from __future__ import annotations
 
+from fastapi import APIRouter, FastAPI
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 
@@ -11,6 +17,9 @@ from app.infrastructure.api.app import create_app
 from app.infrastructure.persistence.job_queue import PostgresJobQueue
 from app.infrastructure.persistence.repositories import SqlItemRepository
 from app.settings import Settings, load_settings
+
+# ── imports: layers ──
+# ── end imports ──
 
 
 def build_engine(settings: Settings) -> Engine:
@@ -25,7 +34,31 @@ def build_job_queue(settings: Settings, engine: Engine) -> PostgresJobQueue:
     return PostgresJobQueue(engine, settings.job_lease_seconds, settings.job_max_attempts)
 
 
-def build_api():
+# ── builders: layers ──
+# ── end builders ──
+
+
+def build_api() -> FastAPI:
     """Uvicorn entrypoint: app.composition:build_api (factory mode)."""
     settings = load_settings()
-    return create_app(build_item_service(build_engine(settings)))
+    engine = build_engine(settings)
+    routers: list[APIRouter] = []
+    # ── core ──
+    # ── end core ──
+{%- if cookiecutter.mail != "none" %}
+    # ── mail ──
+    # ── end mail ──
+{%- endif %}
+{%- if cookiecutter.auth == "password" %}
+    # ── auth ──
+    # ── end auth ──
+{%- endif %}
+{%- if cookiecutter.use_storage == "yes" %}
+    # ── storage ──
+    # ── end storage ──
+{%- endif %}
+{%- if cookiecutter.use_firmagob == "yes" %}
+    # ── signature ──
+    # ── end signature ──
+{%- endif %}
+    return create_app(build_item_service(engine), routers=routers)

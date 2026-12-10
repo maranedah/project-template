@@ -45,11 +45,11 @@ make verify
 `docs/01-project-definition/` is the only docs folder that MUST be filled before the
 first task: problem, workflows (W-NN), success criteria, KPI definitions (KPI-NN).
 
-## 5. Worker: keep or drop
+## 5. Worker: add it later if needed
 
-Long-running/retryable jobs (>30 s)? Uncomment the `worker` service in
-`docker-compose.yml` (migration `0002_jobs` already ships). Otherwise leave it.
-When to enable: `docs/03-technical/04-architecture-definition/01-cloud-stack.md`.
+Generated without the worker (`use_worker=no`)? `backend/app/worker.py` and migration
+`0002_jobs` still ship. To enable it, copy the `worker` service from project-template's
+`docker-compose.yml`. When to use: `docs/03-technical/04-architecture-definition/01-cloud-stack.md`.
 
 ## 6. First devlog entry
 

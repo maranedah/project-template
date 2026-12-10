@@ -46,6 +46,9 @@ up: ## Start the full stack (db → migrate → backend → frontend)
 down: ## Stop the stack
 	docker compose down
 
+verify-integrations: $(VENV) ## Check every configured external integration (no DB writes)
+	cd backend && .venv/bin/python -m app.verify_integrations
+
 logs-errors: ## Tail the per-service error logs (timestamped, errors only)
 	tail -n 50 backend/var/log/*-errors.log
 
@@ -64,4 +67,4 @@ verify: lint test build ## Full check: lint, tests, images, live stack, API, e2e
 	$(MAKE) e2e
 	@echo "── verify OK ──"
 
-.PHONY: help venv personas-venv test lint build up down logs-errors e2e verify
+.PHONY: help venv personas-venv test lint build up down logs-errors e2e verify verify-integrations

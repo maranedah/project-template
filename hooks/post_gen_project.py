@@ -5,8 +5,11 @@ add a file to an optional layer, add its path here (and a bake test in tests/ ex
 both values of the option). Paths are relative to the generated project root.
 """
 
+import re
 import shutil
 from pathlib import Path
+
+MIGRATIONS = Path("backend/db/migrations/versions")
 
 ENABLED = {
     "worker": "{{ cookiecutter.use_worker }}" == "yes",
@@ -43,6 +46,23 @@ def _remove(path: Path) -> None:
         path.unlink()
 
 
+def _chain_migrations(root: Path) -> None:
+    """Relink alembic's chain over the migrations that survived pruning.
+
+    Every migration file is named NNNN_slug.py with `revision = "NNNN"`. Layer
+    migrations have fixed numbers (0003 core, 0004 auth, 0005 mail, 0006 storage,
+    0007 signature); when a layer is off its file is gone, so each remaining file's
+    `down_revision` is rewritten to the previous remaining revision.
+    """
+    previous = None
+    for path in sorted((root / MIGRATIONS).glob("[0-9][0-9][0-9][0-9]_*.py")):
+        text = path.read_text()
+        value = "None" if previous is None else f'"{previous}"'
+        text = re.sub(r"^down_revision = .*$", f"down_revision = {value}", text, count=1, flags=re.M)
+        path.write_text(text)
+        previous = path.name[:4]
+
+
 def main() -> None:
     root = Path.cwd()
     for layer, paths in LAYER_PATHS.items():
@@ -50,6 +70,7 @@ def main() -> None:
             continue
         for rel in paths:
             _remove(root / rel)
+    _chain_migrations(root)
     print(
         "\nGenerated {{ cookiecutter.project_slug }}. Next: cd {{ cookiecutter.project_slug }} "
         "&& cp .env.example .env && make verify, then .claude/INIT.md."

@@ -1,6 +1,6 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# Runtime topology SSOT. Order: db → migrate → backend → frontend (+ worker,
-# disabled). Host ports come from .env (incremental per project, chosen at generation).
+# Runtime topology SSOT. Order: db → migrate → backend → frontend (+ worker and layer
+# services when generated with them). Host ports come from .env (chosen at generation).
 #
 # NO HOT RELOAD in any service — a reload watcher SIGKILLs in-flight work and
 # corrupts measurements: docs/04-findings/0001-no-hot-reload-in-compose.md.
@@ -59,26 +59,46 @@ services:
     depends_on:
       - backend
 
-  # ── Worker (disabled) ─────────────────────────────────────────────────────
-  # Enable for long-running/retryable jobs (>30 s): uncomment; migration 0002 (jobs
-  # table) is already applied. When to use + cloud variants:
-  # docs/03-technical/04-architecture-definition/01-cloud-stack.md §workers.
-  # worker:
-  #   build: ./backend
-  #   command: ["python", "-m", "app.worker"]
-  #   environment:
-  #     APP_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-app}@db:5432/${POSTGRES_DB:-app}
-  #     APP_WORKER_ID: ${APP_WORKER_ID:-worker-local}
-  #     APP_WORKER_POLL_INTERVAL: ${APP_WORKER_POLL_INTERVAL:-2.0}
-  #     APP_JOB_LEASE_SECONDS: ${APP_JOB_LEASE_SECONDS:-300}
-  #     APP_JOB_MAX_ATTEMPTS: ${APP_JOB_MAX_ATTEMPTS:-3}
-  #   volumes:
-  #     - ./backend/app:/srv/app
-  #     - ./backend/var/log:/srv/var/log        # worker errors → var/log/worker-errors.log
-  #   depends_on:
-  #     migrate:
-  #       condition: service_completed_successfully
-  #   restart: unless-stopped           # SIGTERM → finishes current job, then exits
+{%- if cookiecutter.use_worker == "yes" %}
+  # ── Worker ────────────────────────────────────────────────────────────────
+  # Long-running/retryable jobs (>30 s) on the Postgres lease queue (migration 0002).
+  # When to use + cloud variants: docs/03-technical/04-architecture-definition/01-cloud-stack.md §workers.
+  worker:
+    build: ./backend
+    command: ["python", "-m", "app.worker"]
+    environment:
+      APP_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-app}@db:5432/${POSTGRES_DB:-app}
+      APP_WORKER_ID: ${APP_WORKER_ID:-worker-local}
+      APP_WORKER_POLL_INTERVAL: ${APP_WORKER_POLL_INTERVAL:-2.0}
+      APP_JOB_LEASE_SECONDS: ${APP_JOB_LEASE_SECONDS:-300}
+      APP_JOB_MAX_ATTEMPTS: ${APP_JOB_MAX_ATTEMPTS:-3}
+    volumes:
+      - ./backend/app:/srv/app
+      - ./backend/var/log:/srv/var/log        # worker errors → var/log/worker-errors.log
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped           # SIGTERM → finishes current job, then exits
+
+{%- endif %}
+
+  # ── layer services (one block per optional layer; cookiecutter blocks) ──
+{%- if cookiecutter.mail != "none" %}
+  # ── mail ──
+  # ── end mail ──
+{%- endif %}
+{%- if cookiecutter.auth == "password" %}
+  # ── auth ──
+  # ── end auth ──
+{%- endif %}
+{%- if cookiecutter.use_storage == "yes" %}
+  # ── storage ──
+  # ── end storage ──
+{%- endif %}
+{%- if cookiecutter.use_firmagob == "yes" %}
+  # ── signature ──
+  # ── end signature ──
+{%- endif %}
 
 volumes:
   pgdata:
