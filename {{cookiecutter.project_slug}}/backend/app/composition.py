@@ -19,6 +19,14 @@ from app.infrastructure.persistence.repositories import SqlItemRepository
 from app.settings import Settings, load_settings
 
 # ── imports: layers ──
+# isort: split
+{%- if cookiecutter.mail != "none" %}
+from app.application.mail import MailService
+from app.domain.mail import Mailer
+from app.infrastructure.mail.factory import build_mailer
+from app.infrastructure.mail.outbox import SqlMailOutbox
+{%- endif %}
+
 # ── end imports ──
 
 
@@ -35,6 +43,13 @@ def build_job_queue(settings: Settings, engine: Engine) -> PostgresJobQueue:
 
 
 # ── builders: layers ──
+{%- if cookiecutter.mail != "none" %}
+
+
+def build_mail_service(settings: Settings, engine: Engine, mailer: Mailer | None = None) -> MailService:
+    """Outbox + mailer. Features call `.enqueue(message)`; a periodic task calls `.flush()`."""
+    return MailService(mailer or build_mailer(settings), SqlMailOutbox(engine))
+{%- endif %}
 # ── end builders ──
 
 
