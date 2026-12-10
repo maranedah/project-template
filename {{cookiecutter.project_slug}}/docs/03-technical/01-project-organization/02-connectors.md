@@ -34,6 +34,20 @@ Reference: TrazaCard `fakes/`, `scripts/provision/`, `services/verificar_integra
   ([../08-security/01-secrets.md](../08-security/01-secrets.md)).
 - Mail and sign-in specifics: [04-mail-and-sign-in.md](04-mail-and-sign-in.md).
 
+{%- if cookiecutter.mail != "none" %}
+## Mail ({{ "SMTP relay" if cookiecutter.mail == "smtp" else "Microsoft Graph" }})
+
+| | |
+|---|---|
+| Purpose | Outbound mail through the outbox (`MailService`); retries and status in `mail_outbox` |
+| Auth | `APP_SMTP_USER` / `APP_SMTP_PASSWORD`{% if cookiecutter.mail == "graph" %}, or Graph client credentials `APP_GRAPH_*`{% endif %}; keys in `.env.example` |
+| Docs | [04-mail-and-sign-in.md](04-mail-and-sign-in.md) |
+| Limits | Workspace relay quotas apply{% if cookiecutter.mail == "graph" %}; Graph throttles with 429 (`Retry-After` honoured), ~3 MB inline attachments{% endif %} |
+| Offline fallback | `InMemoryMailer` (`APP_MAIL_BACKEND=memory`); locally the Mailpit catcher |
+| Update command | `make verify-integrations` (add `--send-to <address>` for a real message) |
+
+{%- endif %}
+
 {% if cookiecutter.use_storage == "yes" -%}
 ## File storage (S3 API)
 
@@ -52,39 +66,8 @@ stored once. Objects are never public: no ACL is ever sent, and browsers get pre
 (`APP_STORAGE_PUBLIC_ENDPOINT` is the host that signs them when it differs from the
 backend's, as in compose).
 
-**Same adapter on three providers**, only `.env` changes:
-
-| | `APP_STORAGE_ENDPOINT` | `APP_STORAGE_REGION` | Keys |
-|---|---|---|---|
-| MinIO (local) | `http://localhost:{{ cookiecutter.storage_port }}` | any | compose root user |
-| GCS | `https://storage.googleapis.com` | `auto` | HMAC key of a service account |
-| AWS S3 | empty | the bucket's region | IAM role (empty keys) |
-
-GCS setup (bucket, service account, HMAC key):
-
-```bash
-gcloud storage buckets create gs://BUCKET --project=P --location={{ cookiecutter.gcp_region }} \
-  --uniform-bucket-level-access --public-access-prevention
-gcloud iam service-accounts create storage --project=P
-for ROLE in roles/storage.objectUser roles/storage.legacyBucketReader; do
-  gcloud storage buckets add-iam-policy-binding gs://BUCKET \
-    --member=serviceAccount:storage@P.iam.gserviceaccount.com --role=$ROLE
-done
-gcloud storage hmac create storage@P.iam.gserviceaccount.com   # shows the secret once
-```
-
-Lessons (from TrazaCard `docs/INTEGRACIONES.md` section 5):
-
-- **GCS rejects boto3's "flexible" checksums** (`x-amz-checksum-*`, `aws-chunked` bodies):
-  with a custom endpoint the adapter sends them only when required, and relies on
-  `Content-MD5` plus the object's own SHA-256.
-- `storage.objectUser` alone is not enough for the verifier: it also needs
-  `legacyBucketReader` to read bucket metadata.
-- GCS always encrypts with Google-managed keys: do not send server-side-encryption headers
-  (use the bucket's default CMEK key if the policy asks for one).
-- Rotate the HMAC key by creating the new one, redeploying, then deactivating the old one
-  (`gcloud storage hmac update ID --deactivate`).
-- Backups: `python -m app.backup` ([backup-restore](../05-deployment/03-backup-restore.md)).
+Providers (MinIO, GCS, AWS S3), GCS setup and lessons: [06-storage.md](06-storage.md).
+Backups: `python -m app.backup` ([backup-restore](../05-deployment/03-backup-restore.md)).
 
 {% endif -%}
 {% if cookiecutter.use_firmagob == "yes" -%}

@@ -21,6 +21,22 @@ How to measure: hyperfine '<cmd>' · time docker compose build (cold+warm) · en
 **Decision**: <which approach ships and why>
 -->
 
+## 2026-12-10 — Integration tests on a template database (core layer)
+
+**Context**: porting TrazaCard's template-DB pattern into the cookiecutter (bare project:
+11 tests over audit log, task runs, job queue).
+**Method**: `make test-integration` (4 xdist workers, Postgres 16 in compose), cold = template
+absent, warm = template present.
+
+| Run | Wall time |
+|---|---|
+| Cold (migrate + seed 20 items + ANALYZE + 4 clones) | 9.2 s |
+| Warm (4 clones only) | 2.0 s |
+| `make test` (unit, 44 tests) | 2.6 s |
+
+**Decision**: keep `ANALYZE` in the template build and after any `pg_restore`: clones inherit
+planner statistics, and without them TrazaCard saw a 0.7 s query take 18 s.
+
 ## 2026-12-10 — Active time to build a product from a tender PDF (TrazaCard)
 
 **Context**: first full run of `/staged-build` + `bases-tecnicas-build` on a real tender:

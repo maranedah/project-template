@@ -16,6 +16,11 @@ description: Backend conventions — auto-applied when backend files are touched
   from/to/why. Never deduce a status from a null timestamp, a boolean combination, a
   read-time comparison, a count or process memory; time-driven conditions (expired,
   overdue) are applied by a job. Jobs, bulk loads and deliveries persist their run state.
+  Tool: `app/domain/states.py` (`TransitionTable`); each move returns a `Transition` the use
+  case audits with `AuditService.record_transition`. Mutations of persisted entities call
+  `AuditService.record`. Details: docs/03-technical/04-architecture-definition/04-audit-states-tasks.md.
+- Time comes from the `Clock` port (never `datetime.now()` in a use case); periodic work is
+  registered in `app/periodic.py`, never started from a bare thread or `sleep` loop.
 - Deps: exact `==` pins in `requirements*.txt`; never `>=`. Bump + `make verify` in
   the same commit. Don't add deps to `pyproject.toml`.
 - Tests: `unittest.TestCase` classes, offline by construction, parallel-safe

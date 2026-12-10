@@ -7,6 +7,7 @@ import hmac
 import importlib.util
 import json
 import unittest
+from datetime import UTC, datetime
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -14,7 +15,10 @@ from typing import Any
 import httpx
 from fastapi.testclient import TestClient
 
+from app.application.audit import AuditService
 from app.application.signature import SignatureService
+from app.domain.audit import Actor, AuditFilter
+from app.domain.clock import FixedClock
 from app.domain.errors import ConnectorError
 from app.domain.signature import (
     DocumentTooLargeError,
@@ -28,6 +32,7 @@ from app.domain.signature import (
     SignerWithoutRunError,
     run_without_check_digit,
 )
+from app.infrastructure.persistence.audit import InMemoryAuditLog
 from app.infrastructure.signature.firmagob import FirmaGobSigner, hs256_jwt
 from app.infrastructure.signature.memory import InMemoryPdfSigner
 from app.infrastructure.signature.pdf import minimal_pdf
@@ -210,3 +215,32 @@ class MinimalPdfTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SignatureAuditTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.log = InMemoryAuditLog()
+        audit = AuditService(self.log, FixedClock(datetime(2026, 1, 2, tzinfo=UTC)))
+        self.service = SignatureService(InMemoryPdfSigner(), audit)
+        self.pdf = minimal_pdf("x")
+        self.ana = Actor("u1", "Ana")
+
+    def test_success_is_audited_without_otp_or_run(self) -> None:
+        signed = self.service.sign(
+            pdf=self.pdf, description="acta", signer_run="1.234.567-8", otp="123456", actor=self.ana
+        )
+        (event,) = self.log.for_entity("signature", signed.request_id)
+        self.assertEqual((event.action, event.actor), ("signature.sign", self.ana))
+        self.assertEqual(event.detail["sha256_signed"], signed.sha256_signed)
+        text = repr(event)
+        self.assertNotIn("123456", text)
+        self.assertNotIn("1.234.567", text)
+
+    def test_failure_is_audited_with_its_code(self) -> None:
+        with self.assertRaises(OtpInvalidError):
+            self.service.sign(
+                pdf=self.pdf, description="acta", signer_run="1-9", otp="000000", actor=self.ana
+            )
+        (event,) = self.log._matching(AuditFilter(action="signature.fail"))
+        self.assertEqual(event.detail["error"], "otp_invalid")
+        self.assertNotIn("000000", repr(event))

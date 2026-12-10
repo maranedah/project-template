@@ -24,6 +24,16 @@ venv: $(VENV) ## Create backend virtualenv (also used by e2e)
 test: $(VENV) ## Backend unit tests, parallel (unittest classes via pytest-xdist)
 	cd backend && .venv/bin/pytest -n auto
 
+# Integration tests: a migrated, seeded template DB cloned per xdist worker (needs `make up`
+# or `docker compose up -d db`). Owner URL = the compose db from the host; override with IT_OWNER_URL.
+IT_WORKERS ?= 4
+IT_OWNER_URL ?= postgresql+psycopg://$(or $(POSTGRES_USER),app):$(or $(POSTGRES_PASSWORD),app)@localhost:$(APP_DB_PORT)/postgres
+test-integration: $(VENV) ## Integration tests on a template database (needs the compose db up)
+	cd backend && APP_TEST_OWNER_URL='$(IT_OWNER_URL)' .venv/bin/pytest -m integration -n $(IT_WORKERS) --dist loadfile $(IT_ARGS)
+
+it-key: $(VENV) ## Name of the current test-database template (CI cache key)
+	cd backend && .venv/bin/python tests/integration/prepare_db.py key
+
 lint: $(VENV) ## ruff + hexagonal import contracts + docs tree lint
 	cd backend && .venv/bin/ruff check app tests && .venv/bin/lint-imports
 	$(VENV)/bin/python docs/lint_docs.py
@@ -67,4 +77,4 @@ verify: lint test build ## Full check: lint, tests, images, live stack, API, e2e
 	$(MAKE) e2e
 	@echo "── verify OK ──"
 
-.PHONY: help venv personas-venv test lint build up down logs-errors e2e verify verify-integrations
+.PHONY: help test-integration it-key venv personas-venv test lint build up down logs-errors e2e verify verify-integrations

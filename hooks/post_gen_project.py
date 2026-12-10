@@ -27,9 +27,22 @@ ENABLED = {
 # layer -> paths removed when the layer is off. Keep sorted by layer.
 LAYER_PATHS: dict[str, list[str]] = {
     "worker": [],
-    "mail": [],
-    "mail_smtp": [],
-    "mail_graph": [],
+    "mail": [
+        "backend/app/domain/mail.py",
+        "backend/app/application/mail.py",
+        "backend/app/infrastructure/mail",
+        "backend/db/migrations/versions/0005_mail.py",
+        "backend/tests/mail",
+        "frontend/e2e/mail.py",
+        "frontend/e2e/test_mail.py",
+    ],
+    "mail_smtp": ["scripts/provision/smtp.sh"],
+    "mail_graph": [
+        "backend/app/infrastructure/mail/graph.py",
+        "backend/tests/mail/test_graph.py",
+        "scripts/provision/graph.sh",
+        "scripts/provision/graph.ps1",
+    ],
     "auth": [],
     "oidc": [],
     "entra": [],
@@ -41,6 +54,7 @@ LAYER_PATHS: dict[str, list[str]] = {
         "backend/app/backup.py",
         "backend/app/infrastructure/storage",
         "backend/tests/storage",
+        "docs/03-technical/01-project-organization/06-storage.md",
     ],
     "firmagob": [
         "backend/app/domain/signature.py",

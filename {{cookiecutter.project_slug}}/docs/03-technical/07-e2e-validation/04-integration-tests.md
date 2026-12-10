@@ -3,36 +3,48 @@
 Read this when: adding database-backed tests (RLS, constraints, reports at volume), or
 when `make test-integration` or its CI job is slow.
 
-Tests that need a migrated, seeded database must not seed per session: in TrazaCard
-(reference: `backend/tests/integration/preparar_bd.py`) the session seed fixture took 500 of
-560 s and the tests themselves 60. Seed once into a template, clone it per worker.
+Tests that need a migrated, seeded database must not seed per session: in TrazaCard the
+session seed fixture took 500 of 560 s and the tests themselves 60. Seed once into a
+template, clone it per worker. The template ships this as `backend/tests/integration/`
+(`prepare_db.py`, `conftest.py`, `seed.py`, tests marked `integration`).
+
+Run: `make test-integration` (needs `docker compose up -d db`; without Postgres every
+integration test is skipped with a message, and `make test` never runs them: pytest
+deselects the `integration` marker by default). `make it-key` prints the template name.
+Measured on the bare template: cold template 6 s, warm 2 s (target: under 1 min, see
+[../../04-findings/benchmarks/time.md](../../04-findings/benchmarks/time.md)).
 
 ## Pattern
 
-1. **Key.** `preparar_bd.py clave` hashes everything that decides the template's content:
-   migrations, `src/`, dependency pins (`pyproject.toml`, `alembic.ini`), the seed
-   settings (below) and the date (the seed is relative to "today"). Twelve hex chars name
-   the template `<app>_it_tpl_<key>`.
+1. **Key.** `prepare_db.py key` hashes everything that decides the template: migrations,
+   `app/`, `seed.py`, the pins (`pyproject.toml`, `requirements.txt`, `alembic.ini`) and
+   `SEED_SETTINGS` (below). Twelve hex chars name the template `it_tpl_<key>`. If your
+   seed is relative to "today", add the date to the hash.
 2. **Build into a temp DB, rename on success.** Create `<template>_b`, run
-   `alembic upgrade heads` + `alembic check` (the check catches model/migration drift),
-   seed, then `ALTER DATABASE … RENAME TO <template>`. An interrupted build never leaves
-   a half-seeded template under the real name; `plantilla` returns early if it exists.
-3. **Clone per worker.** `conftest.py` runs at import time, before test modules read
-   their URLs: `CREATE DATABASE <app>_itw_<worker> TEMPLATE <template>` for each
-   `PYTEST_XDIST_WORKER`, rewrites the `*_URL` env vars to it, drops it in
-   `pytest_sessionfinish`. Retry the create: the template cannot be copied while another
-   worker is copying it. Only ever touch names with the `<app>_it` prefix.
-4. **Cache in CI.** The template is also `pg_dump -Fc --no-owner` into `.it-cache/`, and
-   that directory is cached under `it-pg<major>-<key>` (`actions/cache/restore` before,
-   `cache/save` after a miss). A hit restores in seconds with `pg_restore`; only a miss
-   installs the seed's system packages and S3 stand-in (see
-   [../05-deployment/01-cicd.md](../05-deployment/01-cicd.md)) and seeds. Roles the dump's
-   grants refer to must exist before the restore (create them with the migration's
-   attributes).
-5. **Cleanup.** `limpiar` drops worker DBs, stale templates and old dumps.
+   `alembic upgrade head`, seed, **`ANALYZE`**, then `ALTER DATABASE ... RENAME TO
+   <template>`. An interrupted build never leaves a half-seeded template under the real
+   name. A Postgres advisory lock serializes builders, so xdist workers that start
+   together build once and the rest find it. Add `alembic check` once models drive
+   migrations.
+3. **Clone per worker.** The session fixture `database_url` in `conftest.py` runs
+   `CREATE DATABASE it_w_<worker> TEMPLATE <template>` (retrying: a template cannot be
+   copied while another worker copies it) and drops it at the end. Only names starting
+   with `it_` are ever touched; `APP_TEST_OWNER_URL` is the role that may create them.
+4. **ANALYZE the template.** Clones inherit planner statistics; without them the
+   planner chose a nested-loop semi join and one audit query test went from 0.7 s to 18 s
+   (TrazaCard). Run `ANALYZE` after seeding and after any `pg_restore`: a dump carries no
+   statistics.
+5. **Cache in CI.** With `APP_IT_CACHE=<dir>` the template is also `pg_dump -Fc --no-owner`
+   into that directory, cached under `it-pg<major>-<key>` (`actions/cache/restore` before,
+   `cache/save` after a miss). A hit restores in seconds with `pg_restore` (then
+   `ANALYZE`); only a miss seeds (see [../05-deployment/01-cicd.md](../05-deployment/01-cicd.md)).
+   Roles the dump's grants refer to must exist before the restore.
+6. **Cleanup.** `prepare_db.py clean` drops worker DBs, stale templates and old dumps.
 
-`make test-integration` runs the same flow in a compose container; `make it-clave` prints
-the key so CI and local agree.
+What the tests cover (add yours the same way: marker, `engine` fixture, unique names, no
+reliance on test order): the audit log (round trip, filters, trigger rejects UPDATE/DELETE/
+TRUNCATE), `task_runs` (runner, prune, CHECK constraint) and the job queue (`SKIP LOCKED`,
+lease expiry, attempts, guarded transitions).
 
 ## Postgres client tools match the server
 
@@ -50,7 +62,7 @@ already is the right version.
 
 ## Seed size and a light renderer
 
-The template does not need the demo's volume. A seed-size setting (`<APP>_SEED_TARJETAS`)
+The template does not need the demo's volume. A seed-size setting (`SEED_SETTINGS` in `prepare_db.py`; TrazaCard: `<APP>_SEED_TARJETAS`)
 and a seed-only light PDF renderer (`<APP>_SEED_PDF=ligero`: plain Helvetica text, no
 tables, QR or embedded fonts; `services/seed/pdf_ligero.py`) cut the cold seed from 463 s
 to ~27 s. Rules:
