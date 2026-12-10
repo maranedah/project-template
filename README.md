@@ -17,13 +17,16 @@ cookiecutter --no-input /home/mauro/projects/project-template \
   mail=smtp auth=password use_entra=yes use_storage=yes
 ```
 
-Then follow the printed next step and the generated `.claude/INIT.md`.
+Then follow the printed next step and the generated `.claude/INIT.md`. Locally every
+external service has a stand-in in compose (Mailpit, MinIO, a fake OIDC provider for
+Entra and ClaveÚnica, a FirmaGob simulator), so `make verify` passes with no accounts.
+`python -m app.verify_integrations` checks the real ones from the deployed environment.
 
 ## Options
 
 | Option | Values | What it adds |
 |---|---|---|
-| `backend_port`, `frontend_port`, `db_port`, `mail_port` | numbers | Host ports. Take the next free +10 per project so stacks run side by side. |
+| `backend_port`, `frontend_port`, `db_port`, `mail_port`, `oidc_fake_port`, `storage_port`, `signature_port` | numbers | Host ports. Take the next free +10 per project so stacks run side by side. |
 | `use_worker` | no, yes | Lease-queue worker on Postgres. |
 | `mail` | smtp, graph, none | Outbound mail port + adapter; a local mail catcher in compose; redirect-all switch for dev. |
 | `auth` | password, none | Users, password sign-in, sessions, roles and permissions as data. |
