@@ -77,4 +77,34 @@ verify: lint test build ## Full check: lint, tests, images, live stack, API, e2e
 	$(MAKE) e2e
 	@echo "── verify OK ──"
 
+# ── infra ──
+BASE_URL ?=
+E2E_CLOUD_WORKERS ?= 2
+
+smoke: ## Smoke a deployed environment: make smoke BASE_URL=https://... (CI deploy gate; curl only)
+	@test -n "$(BASE_URL)" || { echo "usage: make smoke BASE_URL=https://<frontend url>"; exit 2; }
+	@set -e; C="curl -fsS --retry 6 --retry-all-errors --retry-delay 5 --max-time 60"; \
+	body=$$($$C "$(BASE_URL)/"); \
+	echo "$$body" | grep -q '<title>{{ cookiecutter.project_name }}'; \
+	code=000; \
+	for i in 1 2 3 4 5 6; do \
+		code=$$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 "$(BASE_URL)/api/items" || true); \
+		case "$$code" in 200|401|403) break;; esac; sleep 5; \
+	done; \
+	echo "api via frontend: HTTP $$code"; \
+	case "$$code" in 200|401|403) ;; *) exit 1;; esac; \
+	echo "smoke OK: $(BASE_URL)"
+
+e2e-cloud: ## Selenium suite against a deployed URL: make e2e-cloud BASE_URL=https://... (run `make venv` first)
+	@test -n "$(BASE_URL)" || { echo "usage: make e2e-cloud BASE_URL=https://<frontend url>"; exit 2; }
+	cd frontend/e2e && E2E_BASE_URL=$(BASE_URL) $(or $(E2E_PYTEST),$(CURDIR)/$(VENV)/bin/pytest) -n $(E2E_CLOUD_WORKERS)
+
+tf-check: ## terraform fmt + validate (root and bootstrap; no backend, no credentials)
+	cd terraform && terraform fmt -check -recursive
+	cd terraform && terraform init -backend=false -input=false >/dev/null && terraform validate
+	cd terraform/bootstrap && terraform init -backend=false -input=false >/dev/null && terraform validate
+
+.PHONY: smoke e2e-cloud tf-check
+# ── end infra ──
+
 .PHONY: help test-integration it-key venv personas-venv test lint build up down logs-errors e2e verify verify-integrations

@@ -1,6 +1,15 @@
-# Reusable terraform deploy. Keyless GCP auth (Workload Identity Federation — no key
-# files). Gates: fmt-check + validate before plan; the plan is saved and applied as-is.
-# Skips gracefully until GCP secrets are configured (INIT.md step 2).
+# Reusable deploy. Keyless GCP auth (Workload Identity Federation — no key files).
+#
+# Terraform owns the infrastructure; image rollouts go through gcloud:
+#   - only when something under terraform/ changed: fmt-check + validate, plan saved as an
+#     artifact and applied as-is. Terraform ignores the image of services and jobs after
+#     creating them (lifecycle ignore_changes), so it never undoes a rollout;
+#   - every image this run built (:<sha>) is rolled out by digest, in parallel:
+#     `gcloud run services update` / `gcloud run jobs update`, and its :<environment> tag
+#     moves to it. Without a new image and without terraform changes, nothing is applied.
+# Migrations (when backend/db or the DB module changed) run after the jobs carry the new
+# image and BEFORE the backend (and worker) roll out; the seed (when its inputs changed)
+# runs alongside the rollout. Skips gracefully until GCP secrets are configured.
 name: deploy
 
 on:
@@ -9,48 +18,130 @@ on:
       environment:
         required: true
         type: string
+      terraform:
+        description: Something under terraform/ changed
+        required: true
+        type: boolean
+      migrate:
+        required: true
+        type: boolean
+      seed:
+        required: true
+        type: boolean
+      verify:
+        description: Run the verify-integrations job after the rollout
+        required: true
+        type: boolean
+
+env:
+  TF_PLUGIN_CACHE_DIR: ${{ github.workspace }}/.terraform-plugins
 
 jobs:
-  terraform:
+  deploy:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write   # WIF keyless auth
+      id-token: write # WIF keyless auth
     steps:
-      - uses: actions/checkout@v4
-
       - name: Gate on GCP configuration
         id: gate
-        run: echo "configured=${{ secrets.GCP_WIF_PROVIDER != '' }}" >> "$GITHUB_OUTPUT"
+        env:
+          PROJECT_DEV: ${{ secrets.GCP_PROJECT_ID_DEV }}
+          PROJECT_PROD: ${{ secrets.GCP_PROJECT_ID_PROD }}
+          WIF_DEV: ${{ secrets.GCP_WIF_PROVIDER }}
+          WIF_PROD: ${{ secrets.GCP_WIF_PROVIDER_PROD }}
+        run: |
+          if [ "${{ inputs.environment }}" = "prod" ]; then project="$PROJECT_PROD"; wif="$WIF_PROD"; else project="$PROJECT_DEV"; wif="$WIF_DEV"; fi
+          echo "GCP_PROJECT_ID=${project}" >> "$GITHUB_ENV"
+          if [ -n "$project" ] && [ -n "$wif" ]; then c=true; else c=false; fi
+          echo "configured=$c" >> "$GITHUB_OUTPUT"
+          [ "$c" = "true" ] || echo "GCP not configured for ${{ inputs.environment }}: skipping the deploy."
 
-      - name: Resolve project for ${{ inputs.environment }}
-        if: steps.gate.outputs.configured == 'true'
-        run: echo "GCP_PROJECT_ID=${{ inputs.environment == 'prod' && secrets.GCP_PROJECT_ID_PROD || secrets.GCP_PROJECT_ID_DEV }}" >> "$GITHUB_ENV"
-
-      - uses: google-github-actions/auth@v2
+      # Before auth: a checkout cleans the workspace, credentials file included.
+      - uses: actions/checkout@v4
         if: steps.gate.outputs.configured == 'true'
         with:
-          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
-          service_account: ${{ secrets.GCP_WIF_SERVICE_ACCOUNT }}
+          sparse-checkout: |
+            terraform
+            .github
+
+      # The runner's preinstalled gcloud picks up these credentials (no setup-gcloud); the
+      # access token reads digests straight from the registry API.
+      - uses: google-github-actions/auth@v2
+        id: auth
+        if: steps.gate.outputs.configured == 'true'
+        with:
+          workload_identity_provider: ${{ inputs.environment == 'prod' && secrets.GCP_WIF_PROVIDER_PROD || secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ inputs.environment == 'prod' && secrets.GCP_WIF_SERVICE_ACCOUNT_PROD || secrets.GCP_WIF_SERVICE_ACCOUNT }}
+          token_format: access_token
+
+      - name: Pin images by digest
+        id: images
+        if: steps.gate.outputs.configured == 'true'
+        env:
+          TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          cat .github/project.env >> "$GITHUB_ENV"; . .github/project.env
+          REG="${REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/${PREFIX}"
+          digest() {   # Docker-Content-Digest of <image>:<tag> from the registry API (v2)
+            curl -fsS -I -H "Authorization: Bearer ${TOKEN}" \
+              -H "Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json" \
+              "https://${REGION}-docker.pkg.dev/v2/${GCP_PROJECT_ID}/${PREFIX}/$1/manifests/$2" 2>/dev/null \
+              | tr -d '\r' | awk 'tolower($1)=="docker-content-digest:" {print $2}'
+          }
+          for n in backend migrate frontend; do
+            (
+              if d=$(digest "$n" "${GITHUB_SHA}") && [ -n "$d" ]; then
+                echo "$n new $d"
+              elif d=$(digest "$n" "${{ inputs.environment }}") && [ -n "$d" ]; then
+                echo "$n deployed $d"
+              else
+                echo "$n none -"
+              fi
+            ) > "pin-$n" &
+          done
+          wait
+          new=""
+          for n in backend migrate frontend; do
+            read -r _ origin d < "pin-$n"
+            echo "$n: $origin $d"
+            [ "$d" = "-" ] || echo "TF_VAR_${n}_image=$REG/$n@$d" >> "$GITHUB_ENV"
+            [ "$origin" != "new" ] || new="$new $n"
+          done
+          echo "new=${new# }" >> "$GITHUB_OUTPUT"
+          [ -n "$new" ] || [ "${{ inputs.terraform }}" = "true" ] || echo "No new image and terraform/ unchanged: nothing to deploy."
 
       - uses: hashicorp/setup-terraform@v3
-        if: steps.gate.outputs.configured == 'true'
+        if: steps.gate.outputs.configured == 'true' && inputs.terraform
+        with:
+          terraform_version: "~1.15"
+          terraform_wrapper: false
+
+      - name: Restore Terraform providers
+        if: steps.gate.outputs.configured == 'true' && inputs.terraform
+        uses: actions/cache@v4
+        with:
+          path: .terraform-plugins
+          key: tf-providers-${{ hashFiles('terraform/.terraform.lock.hcl') }}
 
       - name: Terraform fmt + validate
-        if: steps.gate.outputs.configured == 'true'
+        if: steps.gate.outputs.configured == 'true' && inputs.terraform
         working-directory: terraform
         run: |
+          mkdir -p "$TF_PLUGIN_CACHE_DIR"
           terraform fmt -check -recursive
-          terraform init -backend-config="bucket=${GCP_PROJECT_ID}-tf-state"
+          terraform init -input=false -backend-config="bucket=${GCP_PROJECT_ID}-tf-state"
           terraform validate
 
       - name: Plan
-        if: steps.gate.outputs.configured == 'true'
+        if: steps.gate.outputs.configured == 'true' && inputs.terraform
         working-directory: terraform
-        run: terraform plan -var "project_id=${GCP_PROJECT_ID}" -var "env=${{ inputs.environment }}" -out=tfplan
+        run: |
+          terraform plan -input=false -var-file="env/${{ inputs.environment }}.tfvars" \
+            -var "project_id=${GCP_PROJECT_ID}" -var "env=${{ inputs.environment }}" -out=tfplan
 
       - name: Upload plan artifact
-        if: steps.gate.outputs.configured == 'true'
+        if: steps.gate.outputs.configured == 'true' && inputs.terraform
         uses: actions/upload-artifact@v4
         with:
           name: tfplan-${{ inputs.environment }}
@@ -58,6 +149,73 @@ jobs:
           retention-days: 7
 
       - name: Apply
-        if: steps.gate.outputs.configured == 'true'
+        if: steps.gate.outputs.configured == 'true' && inputs.terraform
         working-directory: terraform
-        run: terraform apply tfplan
+        run: terraform apply -input=false tfplan
+
+      - name: Roll out new images, migrations first, seed alongside
+        if: steps.gate.outputs.configured == 'true'
+        env:
+          NEW: ${{ steps.images.outputs.new }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          MIGRATE: ${{ inputs.migrate }}
+          SEED: ${{ inputs.seed }}
+          VERIFY: ${{ inputs.verify }}
+        run: |
+          set -uo pipefail
+          . .github/project.env
+          is_new() { [[ " $NEW " == *" $1 "* ]]; }
+          image() { v="TF_VAR_${1}_image"; echo "${!v}"; }
+          pids=(); names=()
+          launch() { local n="$1"; shift; "$@" > "log-$n" 2>&1 & pids+=($!); names+=("$n"); }
+          wait_all() {
+            local failed=0 i
+            for i in "${!pids[@]}"; do
+              if wait "${pids[$i]}"; then r=ok; else r=FAILED; failed=1; fi
+              echo "::group::${names[$i]}: $r"; cat "log-${names[$i]}"; echo "::endgroup::"
+            done
+            pids=(); names=()
+            return $failed
+          }
+          R=(--region "$REGION" --quiet)
+
+          # 1. Jobs carry the new images (fast: no rollout to wait for).
+          if is_new backend; then
+            for j in seed verify-integrations; do
+              launch "job-$j" gcloud run jobs update "$PREFIX-$j-$ENVIRONMENT" --image "$(image backend)" "${R[@]}"
+            done
+          fi
+          if is_new migrate; then
+            launch job-migrate gcloud run jobs update "$PREFIX-migrate-$ENVIRONMENT" --image "$(image migrate)" "${R[@]}"
+          fi
+          wait_all || exit 1
+
+          # 2. Migrations before any service runs the new code.
+          if [ "$MIGRATE" = "true" ]; then
+            launch migrate gcloud run jobs execute "$PREFIX-migrate-$ENVIRONMENT" --wait "${R[@]}"
+            wait_all || exit 1
+          fi
+
+          # 3. Services, the seed and the :<environment> tags, all at once.
+          if is_new backend; then
+            launch backend gcloud run services update "$PREFIX-backend-$ENVIRONMENT" --image "$(image backend)" "${R[@]}"
+            if [ "$HAS_WORKER" = "yes" ]; then
+              launch worker gcloud beta run worker-pools update "$PREFIX-worker-$ENVIRONMENT" --image "$(image backend)" "${R[@]}"
+            fi
+          fi
+          if is_new frontend; then
+            launch frontend gcloud run services update "$PREFIX-frontend-$ENVIRONMENT" --image "$(image frontend)" "${R[@]}"
+          fi
+          if [ "$SEED" = "true" ]; then
+            launch seed gcloud run jobs execute "$PREFIX-seed-$ENVIRONMENT" --wait "${R[@]}"
+          fi
+          for n in $NEW; do
+            i="$(image "$n")"
+            launch "tag-$n" gcloud artifacts docker tags add "$i" "${i%@*}:$ENVIRONMENT" --quiet
+          done
+          [ "${#pids[@]}" -eq 0 ] || wait_all || exit 1
+
+          # 4. Optional: check the external integrations from inside the environment.
+          if [ "$VERIFY" = "true" ]; then
+            gcloud run jobs execute "$PREFIX-verify-integrations-$ENVIRONMENT" --wait "${R[@]}"
+          fi

@@ -16,15 +16,24 @@ git checkout -b develop     # develop is the working default branch
 gh repo create <owner>/<name> --private --source=. --push
 git push -u origin develop
 gh repo edit --default-branch develop
-# Secrets (full list + rationale: docs/03-technical/08-security/01-secrets.md)
+# GCP (per env; details: docs/03-technical/05-deployment/02-terraform.md). First, a
+# project owner creates the project, links billing, creates gs://<project>-tf-state and:
+#   cd terraform/bootstrap && terraform init -backend-config="bucket=<project>-tf-state"
+#   terraform apply -var-file=dev.tfvars      # fill the FILL markers first
+# then sets the GitHub secrets from `terraform output` (full list and rationale:
+# docs/03-technical/08-security/01-secrets.md):
 gh secret set GCP_PROJECT_ID_DEV
-gh secret set GCP_PROJECT_ID_PROD
 gh secret set GCP_WIF_PROVIDER          # workload identity federation, keyless deploys
-gh secret set GCP_WIF_SERVICE_ACCOUNT
+gh secret set GCP_WIF_SERVICE_ACCOUNT   # the bootstrap deployer
+gh secret set E2E_BASE_URL_DEV          # frontend URL, for the smoke test
+# Prod (only when a prod project exists; same bootstrap with prod.tfvars):
+#   gh secret set GCP_PROJECT_ID_PROD / GCP_WIF_PROVIDER_PROD / GCP_WIF_SERVICE_ACCOUNT_PROD / E2E_BASE_URL_PROD
+#   gh variable set PROD_DEPLOY --body true
+# Human-supplied secret values go to Secret Manager (01-secrets.md), not to GitHub.
 # Protect main: PRs only (from develop), checks must pass, no direct push
 gh api -X PUT "repos/{owner}/{repo}/branches/main/protection" --input - <<'EOF'
 {
-  "required_status_checks": {"strict": true, "contexts": ["checks / checks"]},
+  "required_status_checks": {"strict": true, "contexts": ["checks / lint", "checks / unit", "checks / frontend", "integration / integration"]},
   "enforce_admins": true,
   "required_pull_request_reviews": {"required_approving_review_count": 0},
   "restrictions": null,
