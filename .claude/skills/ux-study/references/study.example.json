@@ -1,0 +1,25 @@
+{
+  "app_description": "an invoicing web app for small businesses",
+  "tasks": {
+    "T1": {"text": "Create a customer named Test Customer"},
+    "T2": {"text": "Create an invoice for that customer with two line items"},
+    "T3": {"text": "Export the invoice and confirm you got a file (`downloads` shows files)"}
+  },
+  "api_prefix": "/api",
+  "health_path": "/api/health",
+  "services": [
+    {
+      "name": "backend",
+      "primary": true,
+      "cwd": "backend",
+      "cmd": ["{python}", "-m", "uvicorn", "app.main:app", "--port", "{backend_port}", "--log-level", "warning"],
+      "env": {"DATABASE_URL": "sqlite:///{data_dir}/app.db"}
+    }
+  ],
+  "persona_notes": [
+    "Payments run against a stub: judge the workflow, not whether money moved."
+  ],
+  "tester_notes": [
+    "The server here is the harness's static server, not the production proxy. Do not report that difference as a bug."
+  ]
+}

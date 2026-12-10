@@ -1,0 +1,3 @@
+# Persona harness (exact pins). Uses the system Chrome; no browser download.
+playwright==1.65.3
+psutil==7.2.2

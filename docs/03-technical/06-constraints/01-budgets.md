@@ -7,6 +7,7 @@ Every measurement lands in [../../04-findings/benchmarks/](../../04-findings/ben
 
 | Constraint | Budget | Measured in |
 |---|---|---|
+| View load (navigation → data shown) | **<500 ms, every view, production build at volume** | benchmarks/ui_response_time.md |
 | UI response to a click | **<1 s always, <300 ms when possible** | benchmarks/ui_response_time.md |
 | Backend endpoint p95 | <!-- FILL: e.g. 200 ms --> | benchmarks/time.md |
 | DB requests per endpoint | minimal — **no N+1**; joins/batch over loops | benchmarks/time.md |

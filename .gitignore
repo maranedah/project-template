@@ -34,3 +34,6 @@ terraform.tfvars
 # OS / editor
 .DS_Store
 *.swp
+
+# Persona harness: local wave definition
+tools/personas/wave.json

@@ -1,0 +1,193 @@
+{
+  "persona_form": {
+    "scales": {
+      "sus": {
+        "min": 1,
+        "max": 5,
+        "anchors": "1 = strongly disagree, 5 = strongly agree",
+        "items": [
+          {
+            "id": "q1",
+            "text": "I think that I would like to use this system frequently."
+          },
+          {
+            "id": "q2",
+            "text": "I found the system unnecessarily complex."
+          },
+          {
+            "id": "q3",
+            "text": "I thought the system was easy to use."
+          },
+          {
+            "id": "q4",
+            "text": "I think that I would need the support of a technical person to be able to use this system."
+          },
+          {
+            "id": "q5",
+            "text": "I found the various functions in this system were well integrated."
+          },
+          {
+            "id": "q6",
+            "text": "I thought there was too much inconsistency in this system."
+          },
+          {
+            "id": "q7",
+            "text": "I would imagine that most people would learn to use this system very quickly."
+          },
+          {
+            "id": "q8",
+            "text": "I found the system very cumbersome to use."
+          },
+          {
+            "id": "q9",
+            "text": "I felt very confident using the system."
+          },
+          {
+            "id": "q10",
+            "text": "I needed to learn a lot of things before I could get going with this system."
+          }
+        ]
+      },
+      "seq": {
+        "min": 1,
+        "max": 7,
+        "anchors": "How easy was this task? 1 = very difficult, 7 = very easy",
+        "items": []
+      },
+      "dimensions": {
+        "min": 1,
+        "max": 7,
+        "anchors": "1 = very poor, 7 = excellent",
+        "items": [
+          {
+            "id": "first_impression",
+            "text": "First impression: I understood what this is and where to start"
+          },
+          {
+            "id": "discoverability",
+            "text": "Discoverability: I could find the controls I needed"
+          },
+          {
+            "id": "visual_clarity",
+            "text": "Visual clarity: readable, well organised, clear hierarchy"
+          },
+          {
+            "id": "feedback",
+            "text": "Feedback: the app told me what happened and what state it is in"
+          },
+          {
+            "id": "error_recovery",
+            "text": "Error recovery: when something went wrong I could get out of it"
+          },
+          {
+            "id": "workflow_fit",
+            "text": "Fit: it suits the way I would really work"
+          },
+          {
+            "id": "trust",
+            "text": "Trust: I believe my work is safe and the output is right"
+          }
+        ]
+      },
+      "nps": {
+        "min": 0,
+        "max": 10,
+        "anchors": "How likely are you to recommend this to someone like you? 0 = not at all, 10 = extremely",
+        "items": [
+          {
+            "id": "recommend",
+            "text": "Likelihood to recommend"
+          }
+        ]
+      },
+      "design": {
+        "min": 1,
+        "max": 7,
+        "anchors": "1 = strongly disagree, 7 = strongly agree",
+        "items": [
+          {
+            "id": "look_and_feel",
+            "text": "I like how the app looks and feels"
+          },
+          {
+            "id": "control_placement",
+            "text": "Buttons and controls were where I expected them"
+          }
+        ]
+      }
+    },
+    "comments": [
+      "liked_most",
+      "hated_most",
+      "one_change",
+      "confusing_moments",
+      "verbatim_review"
+    ]
+  },
+  "tester_form": {
+    "scales": {
+      "quality": {
+        "min": 1,
+        "max": 7,
+        "anchors": "Within your speciality. 1 = unacceptable, 7 = excellent",
+        "items": [
+          {
+            "id": "functional_correctness",
+            "text": "Features do what they claim"
+          },
+          {
+            "id": "robustness",
+            "text": "Survives misuse and edge cases"
+          },
+          {
+            "id": "data_safety",
+            "text": "User work is not lost or corrupted"
+          },
+          {
+            "id": "error_handling",
+            "text": "Failures are explained and recoverable"
+          },
+          {
+            "id": "performance",
+            "text": "Responsive under realistic load"
+          },
+          {
+            "id": "accessibility",
+            "text": "Usable by keyboard and assistive technology"
+          }
+        ]
+      },
+      "readiness": {
+        "min": 0,
+        "max": 10,
+        "anchors": "Release readiness. 0 = do not ship, 10 = ship now",
+        "items": [
+          {
+            "id": "release",
+            "text": "Release readiness"
+          }
+        ]
+      }
+    },
+    "comments": [
+      "coverage",
+      "not_tested",
+      "top_risk"
+    ]
+  },
+  "issue_fields": [
+    "title",
+    "severity",
+    "area",
+    "steps",
+    "expected",
+    "actual",
+    "evidence"
+  ],
+  "severities": [
+    "S1-blocker",
+    "S2-major",
+    "S3-moderate",
+    "S4-minor"
+  ]
+}

@@ -28,6 +28,15 @@ lint: $(VENV) ## ruff + hexagonal import contracts + docs tree lint
 	cd backend && .venv/bin/ruff check app tests && .venv/bin/lint-imports
 	$(VENV)/bin/python docs/lint_docs.py
 
+PERSONAS_VENV := tools/personas/.venv
+
+$(PERSONAS_VENV): tools/personas/requirements.txt
+	python3 -m venv $(PERSONAS_VENV)
+	$(PERSONAS_VENV)/bin/pip install -q -r tools/personas/requirements.txt
+	touch $(PERSONAS_VENV)
+
+personas-venv: $(PERSONAS_VENV) ## Create the persona-harness virtualenv (docs/03-technical/07-e2e-validation/03-persona-harness.md)
+
 build: ## Build all docker images (layer-cached; second run is near-instant)
 	docker compose build
 
@@ -55,4 +64,4 @@ verify: lint test build ## Full check: lint, tests, images, live stack, API, e2e
 	$(MAKE) e2e
 	@echo "── verify OK ──"
 
-.PHONY: help venv test lint build up down logs-errors e2e verify
+.PHONY: help venv personas-venv test lint build up down logs-errors e2e verify

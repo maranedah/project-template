@@ -1,0 +1,15 @@
+{
+  "usuarios": [
+    {"usuario": "admin", "movil": false},
+    {"usuario": "user", "movil": true}
+  ],
+  "jornada": [
+    {"paso": "inicio", "op": "ir", "ruta": "/", "nav": true},
+    {"paso": "lista", "op": "ir", "ruta": "/items", "nav": true},
+    {"paso": "filtro", "op": "escribir", "campo": "items-filtro-q", "texto": "demo", "opcional": true},
+    {"paso": "detalle", "op": "click", "objetivo": "items-tabla{fila}", "opcional": true, "nav": true},
+    {"paso": "captura", "op": "captura", "nombre": "ola", "viewport": true}
+  ],
+  "saltados": ["every step that would create, edit or delete data"],
+  "_notas": "Copy to wave.json. {fila} becomes -fila-movil for phone users and -enlace otherwise; {usuario} is the login. Steps are executed by servidor.py ops (ir, click, escribir, elegir, subir, captura, texto, descargar)."
+}

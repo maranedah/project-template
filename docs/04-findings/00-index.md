@@ -20,4 +20,6 @@ before relying on an external API (known limits).
 
 | Constraint | Latest | Date |
 |---|---|---|
+| Time: tender PDF → demo-ready product ([time.md](benchmarks/time.md)) | ≈21 h active (TrazaCard); target ≈9–12 h | 2026-12-10 |
+| Memory: parallel browsers ([memory.md](benchmarks/memory.md)) | 10 persona contexts 3.2 GB mean; e2e 6 workers 128 tests 2:20 | 2026-12-10 |
 | <!-- FILL as benchmarks land --> | | |
