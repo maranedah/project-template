@@ -7,7 +7,7 @@ import logging
 from dataclasses import dataclass
 
 from app.domain.errors import DomainError, NotFoundError
-from app.domain.mail import MAX_ATTEMPTS, Mailer, MailMessage, MailOutbox
+from app.domain.mail import MAX_ATTEMPTS, RETRY_BACKOFF_SECONDS, Mailer, MailMessage, MailOutbox
 
 log = logging.getLogger(__name__)
 
@@ -49,7 +49,10 @@ class MailService:
                 # `sending` until its lease expires; record it like any failed attempt.
                 code = exc.code if isinstance(exc, DomainError) else type(exc).__name__
                 is_last = entry.attempts >= self._max_attempts
-                self._outbox.mark_failed(entry.id, f"{code}: {exc}"[:500], exhausted=is_last)
+                delay = RETRY_BACKOFF_SECONDS[min(entry.attempts, len(RETRY_BACKOFF_SECONDS)) - 1]
+                self._outbox.mark_failed(
+                    entry.id, f"{code}: {exc}"[:500], exhausted=is_last, retry_after_seconds=delay
+                )
                 log.warning("mail %s attempt %s failed: %s", entry.id, entry.attempts, code)
                 exhausted, failed = (exhausted + 1, failed) if is_last else (exhausted, failed + 1)
             else:

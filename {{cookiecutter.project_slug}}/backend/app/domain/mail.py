@@ -11,7 +11,9 @@ from typing import Protocol
 
 from app.domain.models import ValidationError
 
-MAX_ATTEMPTS = 3  # automatic send attempts before an outbox entry becomes EXHAUSTED
+MAX_ATTEMPTS = 4  # automatic send attempts before an outbox entry becomes EXHAUSTED
+# Wait before attempt 2, 3, 4…: a throttling relay gets time to recover (last value repeats).
+RETRY_BACKOFF_SECONDS: tuple[int, ...] = (60, 300, 900)
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,13 +93,17 @@ class MailOutbox(Protocol):
         ...
 
     def claim(self, limit: int, lease_seconds: int) -> list[OutboxEntry]:
-        """Atomically take up to `limit` entries that are PENDING/FAILED (or SENDING with
-        an expired lease), mark them SENDING and count the attempt."""
+        """Atomically take up to `limit` entries that are PENDING, FAILED and past their
+        retry time, or SENDING with an expired lease; mark them SENDING, count the attempt."""
         ...
 
     def mark_sent(self, entry_id: int) -> None: ...
 
-    def mark_failed(self, entry_id: int, error: str, *, exhausted: bool) -> None: ...
+    def mark_failed(
+        self, entry_id: int, error: str, *, exhausted: bool, retry_after_seconds: int = 0
+    ) -> None:
+        """FAILED entries are not claimed again before `retry_after_seconds`."""
+        ...
 
     def requeue(self, entry_id: int) -> None:
         """Manual retry of a FAILED/EXHAUSTED entry: back to PENDING, attempts reset."""

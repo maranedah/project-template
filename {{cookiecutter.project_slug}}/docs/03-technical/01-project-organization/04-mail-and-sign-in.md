@@ -11,7 +11,7 @@ picks the adapter at runtime ([.env.example](../../../.env.example) lists every 
 
 - **Send through the outbox.** A feature calls `MailService.enqueue(message)` (stored in
   `mail_outbox`, migration 0005); a periodic task calls `flush()`: claim with a lease,
-  send, then `sent`, `failed` (retried next flush) or `exhausted` after 3 attempts
+  send, then `sent`, `failed` (retried after 1, 5, then 15 min) or `exhausted` after 4 attempts
   (`retry(id)` is the manual way back). Never send fire-and-forget after a commit: a relay
   hiccup then loses the mail silently, with no row to retry.
 - **Local:** Mailpit in compose (`mailpit`, SMTP 1025 inside the network, UI and REST API on

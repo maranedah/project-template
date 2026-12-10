@@ -1,6 +1,7 @@
 """Mail domain, redirect, outbox flush and SMTP/MIME building. Offline."""
 
 import unittest
+from datetime import UTC, datetime, timedelta
 from unittest import mock
 
 from app.application.mail import MailService
@@ -65,8 +66,13 @@ class RedirectTests(unittest.TestCase):
 class FlushTests(unittest.TestCase):
     def setUp(self) -> None:
         self.mailer = InMemoryMailer()
-        self.outbox = InMemoryMailOutbox()
+        self.clock = datetime(2026, 1, 1, tzinfo=UTC)
+        self.outbox = InMemoryMailOutbox(now=lambda: self.clock)
         self.service = MailService(self.mailer, self.outbox, max_attempts=3)
+
+    def later(self, minutes: int = 30) -> None:
+        """Move past any retry backoff."""
+        self.clock += timedelta(minutes=minutes)
 
     def test_flush_sends_and_marks_sent(self) -> None:
         entry_id = self.service.enqueue(message())
@@ -90,8 +96,11 @@ class FlushTests(unittest.TestCase):
         entry_id = self.service.enqueue(message())
         self.mailer.fail_next = 10
         self.assertEqual(self.service.flush().failed, 1)
+        self.later()
         self.assertEqual(self.service.flush().failed, 1)
+        self.later()
         self.assertEqual(self.service.flush().exhausted, 1)
+        self.later()
         entry = self.outbox.get(entry_id)
         assert entry is not None
         self.assertEqual((entry.status, entry.attempts), (OutboxStatus.EXHAUSTED, 3))
@@ -102,6 +111,16 @@ class FlushTests(unittest.TestCase):
         self.service.enqueue(message())
         self.mailer.fail_next = 1
         self.assertEqual(self.service.flush().failed, 1)
+        self.later()
+        self.assertEqual(self.service.flush().sent, 1)
+
+    def test_failed_entry_waits_for_its_backoff(self) -> None:
+        self.service.enqueue(message())
+        self.mailer.fail_next = 1
+        self.assertEqual(self.service.flush().failed, 1)
+        self.clock += timedelta(seconds=30)
+        self.assertEqual(self.service.flush().sent, 0)  # 60 s backoff not over yet
+        self.clock += timedelta(seconds=31)
         self.assertEqual(self.service.flush().sent, 1)
 
     def test_one_failure_does_not_block_the_rest(self) -> None:
@@ -132,6 +151,7 @@ class FlushTests(unittest.TestCase):
         self.mailer.fail_next = 3
         for _ in range(3):
             self.service.flush()
+            self.later()
         self.service.retry(entry_id)
         self.assertEqual(self.service.flush().sent, 1)
         with self.assertRaises(NotFoundError):
