@@ -43,6 +43,24 @@ services:
       APP_TIMEZONE: ${APP_TIMEZONE:-{{ cookiecutter.timezone }}}
       APP_TASKS_TOKEN: ${APP_TASKS_TOKEN:-}
       APP_SCHEDULER_ENABLED: ${APP_SCHEDULER_ENABLED:-true}
+{%- if cookiecutter.mail != "none" %}
+      # ── mail env ──
+      APP_MAIL_BACKEND: ${APP_MAIL_BACKEND:-smtp}
+      APP_MAIL_FROM: ${APP_MAIL_FROM:-{{ cookiecutter.project_slug }} <noreply@localhost>}
+      APP_MAIL_REDIRECT_TO: ${APP_MAIL_REDIRECT_TO:-}
+      APP_SMTP_HOST: ${APP_SMTP_HOST:-mailpit}
+      APP_SMTP_PORT: ${APP_SMTP_PORT:-1025}
+      APP_SMTP_USER: ${APP_SMTP_USER:-}
+      APP_SMTP_PASSWORD: ${APP_SMTP_PASSWORD:-}
+      APP_SMTP_STARTTLS: ${APP_SMTP_STARTTLS:-false}
+{%- if cookiecutter.mail == "graph" %}
+      APP_GRAPH_TENANT_ID: ${APP_GRAPH_TENANT_ID:-}
+      APP_GRAPH_CLIENT_ID: ${APP_GRAPH_CLIENT_ID:-}
+      APP_GRAPH_CLIENT_SECRET: ${APP_GRAPH_CLIENT_SECRET:-}
+      APP_GRAPH_SENDER: ${APP_GRAPH_SENDER:-}
+{%- endif %}
+      # ── end mail env ──
+{%- endif %}
     # Explicit command (no --reload — see header). logging.yaml duplicates ERROR+
     # lines into var/log/backend-errors.log (bind-mounted below) for one-file debugging.
     command: ["uvicorn", "--factory", "app.composition:build_api", "--host", "0.0.0.0", "--port", "8000", "--log-config", "logging.yaml"]
@@ -75,6 +93,24 @@ services:
       APP_WORKER_POLL_INTERVAL: ${APP_WORKER_POLL_INTERVAL:-2.0}
       APP_JOB_LEASE_SECONDS: ${APP_JOB_LEASE_SECONDS:-300}
       APP_JOB_MAX_ATTEMPTS: ${APP_JOB_MAX_ATTEMPTS:-3}
+{%- if cookiecutter.mail != "none" %}
+      # ── mail env ──
+      APP_MAIL_BACKEND: ${APP_MAIL_BACKEND:-smtp}
+      APP_MAIL_FROM: ${APP_MAIL_FROM:-{{ cookiecutter.project_slug }} <noreply@localhost>}
+      APP_MAIL_REDIRECT_TO: ${APP_MAIL_REDIRECT_TO:-}
+      APP_SMTP_HOST: ${APP_SMTP_HOST:-mailpit}
+      APP_SMTP_PORT: ${APP_SMTP_PORT:-1025}
+      APP_SMTP_USER: ${APP_SMTP_USER:-}
+      APP_SMTP_PASSWORD: ${APP_SMTP_PASSWORD:-}
+      APP_SMTP_STARTTLS: ${APP_SMTP_STARTTLS:-false}
+{%- if cookiecutter.mail == "graph" %}
+      APP_GRAPH_TENANT_ID: ${APP_GRAPH_TENANT_ID:-}
+      APP_GRAPH_CLIENT_ID: ${APP_GRAPH_CLIENT_ID:-}
+      APP_GRAPH_CLIENT_SECRET: ${APP_GRAPH_CLIENT_SECRET:-}
+      APP_GRAPH_SENDER: ${APP_GRAPH_SENDER:-}
+{%- endif %}
+      # ── end mail env ──
+{%- endif %}
     volumes:
       - ./backend/app:/srv/app
       - ./backend/var/log:/srv/var/log        # worker errors → var/log/worker-errors.log
@@ -88,6 +124,16 @@ services:
   # ── layer services (one block per optional layer; cookiecutter blocks) ──
 {%- if cookiecutter.mail != "none" %}
   # ── mail ──
+  # Mail catcher: backend SMTP -> mailpit:1025; UI + REST API (e2e reads it) on the host mail port.
+  mailpit:
+    image: axllent/mailpit:v1.27.8
+    ports:
+      - "${APP_MAIL_PORT:-{{ cookiecutter.mail_port }}}:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
   # ── end mail ──
 {%- endif %}
 {%- if cookiecutter.auth == "password" %}

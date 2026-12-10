@@ -18,6 +18,8 @@ frontend/dist/
 # Env & secrets — never commit
 .env
 .env.local
+.env.*
+!.env.example
 *-sa-key.json
 
 # Runtime output

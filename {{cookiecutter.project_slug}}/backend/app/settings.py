@@ -31,6 +31,22 @@ class Settings(BaseSettings):
 {%- if cookiecutter.mail != "none" %}
 
     # ── mail ──
+    mail_backend: str = "{{ cookiecutter.mail }}"  # smtp | {% if cookiecutter.mail == "graph" %}graph | {% endif %}memory
+    mail_from: str = "{{ cookiecutter.project_slug }} <noreply@localhost>"
+    mail_redirect_to: str = ""  # dev/test: every message goes to this one capture mailbox
+    smtp_host: str = "localhost"
+    smtp_port: int = 1025
+    smtp_user: str = ""
+    smtp_password: str = ""  # SECRET
+    smtp_starttls: bool = False
+{%- if cookiecutter.mail == "graph" %}
+    graph_tenant_id: str = ""
+    graph_client_id: str = ""
+    graph_client_secret: str = ""  # SECRET
+    graph_sender: str = ""  # mailbox the mail is sent from (UPN)
+    graph_login_url: str = "https://login.microsoftonline.com"
+    graph_api_url: str = "https://graph.microsoft.com/v1.0"
+{%- endif %}
     # ── end mail ──
 {%- endif %}
 {%- if cookiecutter.auth == "password" %}

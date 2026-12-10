@@ -27,6 +27,14 @@ from app.periodic import Cadence, LocalScheduler, PeriodicRegistry, TaskRunner
 from app.settings import Settings, load_settings
 
 # ── imports: layers ──
+# isort: split
+{%- if cookiecutter.mail != "none" %}
+from app.application.mail import MailService
+from app.domain.mail import Mailer
+from app.infrastructure.mail.factory import build_mailer
+from app.infrastructure.mail.outbox import SqlMailOutbox
+{%- endif %}
+
 # ── end imports ──
 
 
@@ -66,6 +74,13 @@ def build_job_queue(settings: Settings, engine: Engine) -> PostgresJobQueue:
 
 
 # ── builders: layers ──
+{%- if cookiecutter.mail != "none" %}
+
+
+def build_mail_service(settings: Settings, engine: Engine, mailer: Mailer | None = None) -> MailService:
+    """Outbox + mailer. Features call `.enqueue(message)`; a periodic task calls `.flush()`."""
+    return MailService(mailer or build_mailer(settings), SqlMailOutbox(engine))
+{%- endif %}
 # ── end builders ──
 
 
@@ -83,6 +98,14 @@ def build_api() -> FastAPI:
     # ── end core ──
 {%- if cookiecutter.mail != "none" %}
     # ── mail ──
+    # Features call mail.enqueue(...); this task sends what is waiting, with retries.
+    mail = build_mail_service(settings, engine)
+
+    def flush_mail() -> dict[str, int]:
+        result = mail.flush()
+        return {"sent": result.sent, "failed": result.failed, "exhausted": result.exhausted}
+
+    runner.registry.register("mail_outbox_flush", Cadence.EVERY_MINUTE, flush_mail)
     # ── end mail ──
 {%- endif %}
 {%- if cookiecutter.auth == "password" %}

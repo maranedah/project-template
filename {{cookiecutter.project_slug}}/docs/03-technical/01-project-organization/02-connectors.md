@@ -34,6 +34,20 @@ Reference: TrazaCard `fakes/`, `scripts/provision/`, `services/verificar_integra
   ([../08-security/01-secrets.md](../08-security/01-secrets.md)).
 - Mail and sign-in specifics: [04-mail-and-sign-in.md](04-mail-and-sign-in.md).
 
+{%- if cookiecutter.mail != "none" %}
+## Mail ({{ "SMTP relay" if cookiecutter.mail == "smtp" else "Microsoft Graph" }})
+
+| | |
+|---|---|
+| Purpose | Outbound mail through the outbox (`MailService`); retries and status in `mail_outbox` |
+| Auth | `APP_SMTP_USER` / `APP_SMTP_PASSWORD`{% if cookiecutter.mail == "graph" %}, or Graph client credentials `APP_GRAPH_*`{% endif %}; keys in `.env.example` |
+| Docs | [04-mail-and-sign-in.md](04-mail-and-sign-in.md) |
+| Limits | Workspace relay quotas apply{% if cookiecutter.mail == "graph" %}; Graph throttles with 429 (`Retry-After` honoured), ~3 MB inline attachments{% endif %} |
+| Offline fallback | `InMemoryMailer` (`APP_MAIL_BACKEND=memory`); locally the Mailpit catcher |
+| Update command | `make verify-integrations` (add `--send-to <address>` for a real message) |
+
+{%- endif %}
+
 ## <!-- FILL: connector name (e.g. Gemini, BrightData, Mercado Público, GitHub) -->
 
 | | |
