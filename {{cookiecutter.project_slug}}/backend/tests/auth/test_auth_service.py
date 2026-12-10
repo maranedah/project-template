@@ -1,8 +1,13 @@
 import unittest
+from datetime import timedelta
 
+from app.application.auth import hash_token
+from app.domain.audit import Actor, AuditFilter
 from app.domain.errors import AuthenticationError, ConflictError, NotFoundError
 from app.domain.identity import AuthMethod, SignInOutcome, UserStatus
 from app.domain.models import ValidationError
+from app.domain.pagination import PageParams
+from app.infrastructure.auth.notifier import ReturnLinkPasswordResetNotifier
 from tests.auth.support import PASSWORD, Harness, make_harness
 
 
@@ -44,7 +49,7 @@ class LoginTests(unittest.TestCase):
         with self.assertRaises(AuthenticationError) as still:
             self.h.auth.login("ana@example.com", PASSWORD)
         self.assertEqual(still.exception.code, "account_locked")
-        self.h.clock.advance(minutes=16)
+        self.h.clock.advance(timedelta(minutes=16))
         self.assertTrue(self.h.auth.login("ana@example.com", PASSWORD).token)
 
     def test_admin_can_unlock(self) -> None:
@@ -78,15 +83,17 @@ class LoginTests(unittest.TestCase):
         self.h.auth.logout(signed.token)
         self.assertIsNone(self.h.auth.authenticate(signed.token))
         again = self.h.auth.login("ana@example.com", PASSWORD)
-        self.h.clock.advance(hours=9)
+        self.h.clock.advance(timedelta(hours=9))
         self.assertIsNone(self.h.auth.authenticate(again.token))
         self.assertIsNone(self.h.auth.authenticate(None))
 
 
-class PasswordResetTests(unittest.TestCase):
+class SetPasswordLinkTests(unittest.TestCase):
+    """Reset and invite share one mechanism: one-time links minted when the mail is sent."""
+
     def setUp(self) -> None:
         self.h = make_harness()
-        self.h.add_user("ana@example.com")
+        self.user = self.h.add_user("ana@example.com")
 
     def token(self) -> str:
         self.h.auth.request_password_reset("ana@example.com")
@@ -98,22 +105,109 @@ class PasswordResetTests(unittest.TestCase):
         self.h.auth.request_password_reset("who@example.com")
         self.assertEqual(self.h.notifier.sent, [])
 
-    def test_reset_sets_password_kills_sessions_and_is_single_use(self) -> None:
+    def test_only_the_hash_is_stored(self) -> None:
+        token = self.token()
+        stored = self.h.auth._d.set_passwords
+        self.assertIsNone(stored.get(token))
+        self.assertIsNotNone(stored.get(hash_token(token)))
+
+    def test_sets_password_revokes_sessions_and_is_single_use(self) -> None:
         old = self.h.auth.login("ana@example.com", PASSWORD)
         token = self.token()
-        self.h.auth.confirm_password_reset(token, "another-long-password")
-        self.assertIsNone(self.h.auth.authenticate(old.token))
+        self.h.auth.set_password(token, "another-long-password")
+        self.assertIsNone(self.h.auth.authenticate(old.token))  # sessions revoked
         self.assertTrue(self.h.auth.login("ana@example.com", "another-long-password").token)
-        with self.assertRaises(AuthenticationError):
-            self.h.auth.confirm_password_reset(token, "yet-another-password")
+        with self.assertRaises(AuthenticationError) as again:
+            self.h.auth.set_password(token, "yet-another-password")
+        self.assertEqual(again.exception.code, "reset_token_invalid")
+        self.assertIn(SignInOutcome.PASSWORD_SET, outcomes(self.h))
+        self.assertIn("user.password_set", self.h.actions())
 
-    def test_expired_token_and_weak_password(self) -> None:
+    def test_reset_expires_after_60_minutes(self) -> None:
+        token = self.token()
+        self.h.clock.advance(timedelta(minutes=59))
+        self.h.auth.set_password(token, "another-long-password")
+        token = self.token()
+        self.h.clock.advance(timedelta(minutes=61))
+        with self.assertRaises(AuthenticationError):
+            self.h.auth.set_password(token, "yet-another-password")
+
+    def test_invite_lasts_72_hours(self) -> None:
+        admin = Actor("1", "Admin")
+        invited = self.h.auth.create_user(email="new@example.com", name="New", role_names=("viewer",), actor=admin)
+        self.assertIsNone(invited.password_hash)
+        self.assertIsNone(self.h.auth.send_invite(invited.id or 0, admin))  # mailed: no link back
+        token = self.h.notifier.sent[-1].link.split("reset_token=")[1]
+        self.h.clock.advance(timedelta(hours=71))
+        self.h.auth.set_password(token, "brand-new-password")
+        self.assertTrue(self.h.auth.login("new@example.com", "brand-new-password").token)
+        second = self.h.auth.create_user(email="late@example.com", name="Late", actor=admin)
+        self.h.auth.send_invite(second.id or 0, admin)
+        late = self.h.notifier.sent[-1].link.split("reset_token=")[1]
+        self.h.clock.advance(timedelta(hours=73))
+        with self.assertRaises(AuthenticationError):
+            self.h.auth.set_password(late, "brand-new-password")
+
+    def test_reissue_invalidates_the_previous_link(self) -> None:
+        first = self.token()
+        second = self.token()
+        self.assertNotEqual(first, second)
+        with self.assertRaises(AuthenticationError):
+            self.h.auth.set_password(first, "another-long-password")
+        self.h.auth.set_password(second, "another-long-password")
+
+    def test_weak_password_does_not_burn_the_link(self) -> None:
         token = self.token()
         with self.assertRaises(ValidationError):
-            self.h.auth.confirm_password_reset(token, "short")
-        self.h.clock.advance(minutes=61)
-        with self.assertRaises(AuthenticationError):
-            self.h.auth.confirm_password_reset(token, "another-long-password")
+            self.h.auth.set_password(token, "short")
+        self.h.auth.set_password(token, "another-long-password")
+
+    def test_reset_requests_are_rate_limited_silently(self) -> None:
+        for _ in range(8):
+            self.h.auth.request_password_reset("ana@example.com", ip="1.2.3.4")
+        self.assertEqual(len(self.h.notifier.sent), 5)
+        self.h.clock.advance(timedelta(minutes=16))
+        self.h.auth.request_password_reset("ana@example.com", ip="1.2.3.4")
+        self.assertEqual(len(self.h.notifier.sent), 6)
+
+    def test_prune_removes_expired_sessions_and_spent_links(self) -> None:
+        self.h.auth.login("ana@example.com", PASSWORD)
+        token = self.token()
+        self.h.auth.set_password(token, "another-long-password")
+        self.h.clock.advance(timedelta(hours=9))
+        removed = self.h.auth.prune_expired()
+        self.assertEqual(removed, {"sessions": 0, "set_password_tokens": 1})  # login session was revoked by the reset
+
+
+class ReturnedLinkTests(unittest.TestCase):
+    def test_without_mail_the_invite_link_goes_back_to_the_admin_once(self) -> None:
+        h = make_harness(notifier_factory=lambda _users: ReturnLinkPasswordResetNotifier(log_link=False))
+        admin = Actor("1", "Admin")
+        user = h.auth.create_user(email="new@example.com", name="New", actor=admin)
+        link = h.auth.send_invite(user.id or 0, admin)
+        assert link
+        h.auth.set_password(link.split("reset_token=")[1], "brand-new-password")
+        # A public reset request never returns the link.
+        self.assertIsNone(h.auth.request_password_reset("new@example.com"))
+
+
+class AuditTests(unittest.TestCase):
+    def test_sign_in_lockout_sign_out_and_role_changes_are_audited(self) -> None:
+        h = make_harness(max_attempts=2)
+        h.add_user("ana@example.com")
+        for _ in range(2):
+            with self.assertRaises(AuthenticationError):
+                h.auth.login("ana@example.com", "nope")
+        h.clock.advance(timedelta(minutes=16))
+        signed = h.auth.login("ana@example.com", PASSWORD)
+        h.auth.logout(signed.token)
+        role = h.auth.save_role("auditor", "x", frozenset({"items.view"}), actor=Actor("9", "Root"))
+        h.auth.delete_role(role.id or 0, Actor("9", "Root"))
+        actions = h.actions()
+        for expected in ("user.create", "user.lock", "user.sign_in", "user.sign_out", "role.create", "role.delete"):
+            self.assertIn(expected, actions)
+        lock = next(e for e in h.audit_log.list(AuditFilter(action="user.lock"), PageParams()).items)
+        self.assertEqual(lock.actor.name, "ana")
 
 
 class AdminTests(unittest.TestCase):
@@ -171,7 +265,7 @@ class TimingTests(unittest.TestCase):
         with self.assertRaises(AuthenticationError) as ctx:
             h.auth.login("ana@example.com", "nope")
         self.assertIn("15 min", str(ctx.exception))
-        h.clock.advance(minutes=5)
+        h.clock.advance(timedelta(minutes=5))
         with self.assertRaises(AuthenticationError) as again:
             h.auth.login("ana@example.com", PASSWORD)
         self.assertIn("10 min", str(again.exception))

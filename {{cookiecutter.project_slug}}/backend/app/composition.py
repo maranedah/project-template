@@ -8,23 +8,39 @@ mounts them. Keep the blocks in this order: core, mail, auth, storage, signature
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from fastapi import APIRouter, FastAPI
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 
+from app.application.audit import AuditService
 from app.application.item_service import ItemService
+from app.domain.clock import Clock, SystemClock
 from app.infrastructure.api.app import create_app
+from app.infrastructure.api.tasks import build_tasks_router
+from app.infrastructure.persistence.audit import SqlAuditLog
 from app.infrastructure.persistence.job_queue import PostgresJobQueue
 from app.infrastructure.persistence.repositories import SqlItemRepository
+from app.infrastructure.persistence.task_runs import SqlTaskRunRepository
+from app.periodic import Cadence, LocalScheduler, PeriodicRegistry, TaskRunner
 from app.settings import Settings, load_settings
 
 # ── imports: layers ──
+# isort: split
+{%- if cookiecutter.mail != "none" %}
+from app.application.mail import MailService
+from app.domain.mail import Mailer
+from app.infrastructure.mail.factory import build_mailer
+from app.infrastructure.mail.outbox import SqlMailOutbox
+{%- endif %}
 {%- if cookiecutter.auth == "password" %}
-from datetime import timedelta
-
 from app.application.auth import AuthDeps, AuthPolicy, AuthService
 from app.infrastructure.auth.deps import install as install_auth
-from app.infrastructure.auth.notifier import LoggingPasswordResetNotifier
+from app.infrastructure.auth.notifier import ReturnLinkPasswordResetNotifier
+{%- if cookiecutter.mail != "none" %}
+from app.infrastructure.auth.mail_notifier import MailPasswordResetNotifier
+{%- endif %}
 from app.infrastructure.auth.passwords import Argon2PasswordHasher
 from app.infrastructure.auth.routes import build_auth_router
 from app.infrastructure.auth.routes_admin import build_admin_router
@@ -56,8 +72,31 @@ def build_engine(settings: Settings) -> Engine:
     return create_engine(settings.database_url, pool_pre_ping=True)
 
 
-def build_item_service(engine: Engine) -> ItemService:
-    return ItemService(SqlItemRepository(engine))
+def build_clock(settings: Settings) -> Clock:
+    return SystemClock(settings.timezone)
+
+
+def build_audit_service(engine: Engine, clock: Clock) -> AuditService:
+    return AuditService(SqlAuditLog(engine), clock)
+
+
+def build_item_service(engine: Engine, audit: AuditService) -> ItemService:
+    return ItemService(SqlItemRepository(engine), audit)
+
+
+TASK_RUN_RETENTION = timedelta(days=90)
+
+
+def build_task_runner(engine: Engine, clock: Clock) -> TaskRunner:
+    """Registry + runner. Other layers register their tasks on `runner.registry`."""
+    runs = SqlTaskRunRepository(engine)
+    registry = PeriodicRegistry()
+    registry.register(
+        "prune_task_runs",
+        Cadence.DAILY,
+        lambda: {"deleted": runs.prune_before(clock.now() - TASK_RUN_RETENTION)},
+    )
+    return TaskRunner(registry, runs, clock)
 
 
 def build_job_queue(settings: Settings, engine: Engine) -> PostgresJobQueue:
@@ -65,17 +104,36 @@ def build_job_queue(settings: Settings, engine: Engine) -> PostgresJobQueue:
 
 
 # ── builders: layers ──
+{%- if cookiecutter.mail != "none" %}
+
+
+def build_mail_service(settings: Settings, engine: Engine, mailer: Mailer | None = None) -> MailService:
+    """Outbox + mailer. Features call `.enqueue(message)`; a periodic task calls `.flush()`."""
+    return MailService(mailer or build_mailer(settings), SqlMailOutbox(engine))
+{%- endif %}
 {%- if cookiecutter.auth == "password" %}
 
 
-def build_auth_service(settings: Settings, engine: Engine) -> AuthService:
-    """Sign-in service on the SQL repositories. The set-password notifier only logs until a mail
-    layer provides one: build it, call `notifier.attach(service.issue_set_password_link)`
-    (see docs/03-technical/01-project-organization/04-mail-and-sign-in.md)."""
-    notifier = LoggingPasswordResetNotifier(show_link=settings.env == "local")
+def build_auth_service(
+    settings: Settings,
+    engine: Engine,
+    clock: Clock,
+    audit: AuditService,
+{%- if cookiecutter.mail != "none" %}
+    mail: MailService,
+{%- endif %}
+) -> AuthService:
+    """Sign-in service on the SQL repositories. Set-password links (reset, invite) go by mail
+    when a mail layer exists; otherwise the link is handed back to the inviting administrator."""
+    users = SqlUserRepository(engine)
+{%- if cookiecutter.mail != "none" %}
+    notifier = MailPasswordResetNotifier(users, mail, app_name="{{ cookiecutter.project_name }}")
+{%- else %}
+    notifier = ReturnLinkPasswordResetNotifier(log_link=settings.env == "local")
+{%- endif %}
     service = AuthService(
         AuthDeps(
-            users=SqlUserRepository(engine),
+            users=users,
             roles=SqlRoleRepository(engine),
             sessions=SqlSessionRepository(engine),
             set_passwords=SqlSetPasswordTokenRepository(engine),
@@ -83,6 +141,8 @@ def build_auth_service(settings: Settings, engine: Engine) -> AuthService:
             hasher=Argon2PasswordHasher(),
             notifier=notifier,
         ),
+        clock,
+        audit,
         AuthPolicy(
             session_ttl=timedelta(minutes=settings.session_ttl_minutes),
             max_attempts=settings.login_max_attempts,
@@ -129,15 +189,33 @@ def build_api() -> FastAPI:
     engine = build_engine(settings)
     routers: list[APIRouter] = []
     # ── core ──
+    clock = build_clock(settings)
+    audit = build_audit_service(engine, clock)
+    runner = build_task_runner(engine, clock)
+    scheduler = LocalScheduler(runner, enabled=settings.scheduler_enabled)
+    routers.append(build_tasks_router(runner, settings.tasks_token))
     # ── end core ──
 {%- if cookiecutter.mail != "none" %}
     # ── mail ──
+    # Features call mail.enqueue(...); this task sends what is waiting, with retries.
+    mail = build_mail_service(settings, engine)
+
+    def flush_mail() -> dict[str, int]:
+        result = mail.flush()
+        return {"sent": result.sent, "failed": result.failed, "exhausted": result.exhausted}
+
+    runner.registry.register("mail_outbox_flush", Cadence.EVERY_MINUTE, flush_mail)
     # ── end mail ──
 {%- endif %}
 {%- if cookiecutter.auth == "password" %}
     # ── auth ──
-    auth = build_auth_service(settings, engine)
-    routers.append(build_auth_router(cookie_secure=settings.session_cookie_secure, public_base_url=settings.public_base_url))
+    auth = build_auth_service(settings, engine, clock, audit{% if cookiecutter.mail != "none" %}, mail{% endif %})
+    runner.registry.register("prune_auth", Cadence.DAILY, lambda: auth.prune_expired())
+    routers.append(
+        build_auth_router(
+            cookie_secure=settings.session_cookie_secure, public_base_url=settings.public_base_url
+        )
+    )
     routers.append(build_admin_router())
 {%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" %}
     oidc = build_oidc(settings, auth, engine)
@@ -160,14 +238,14 @@ def build_api() -> FastAPI:
     # ── signature ──
     # ── end signature ──
 {%- endif %}
+    app = create_app(
+        build_item_service(engine, audit), routers=routers, lifespan=scheduler.lifespan
+    )
 {%- if cookiecutter.auth == "password" %}
-    app = create_app(build_item_service(engine), routers=routers)
 {%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" %}
     install_auth(app, auth, oidc)
 {%- else %}
     install_auth(app, auth)
 {%- endif %}
-    return app
-{%- else %}
-    return create_app(build_item_service(engine), routers=routers)
 {%- endif %}
+    return app

@@ -68,11 +68,17 @@ class SessionRepository(Protocol):
 
     def delete_for_user(self, user_id: int) -> None: ...
 
+    def delete_expired(self, now: datetime) -> int: ...
+
 
 class SetPasswordTokenRepository(Protocol):
     def add(self, token: SetPasswordToken) -> None: ...
 
     def get(self, token_hash: str) -> SetPasswordToken | None: ...
+
+    def delete_expired(self, now: datetime) -> int:
+        """Remove tokens that are expired or already used; returns how many."""
+        ...
 
     def invalidate_unused(self, user_id: int, now: datetime) -> None:
         """Mark every unused token of the user as used (a new link replaces the old ones)."""
@@ -97,14 +103,17 @@ class PasswordHasher(Protocol):
 
 
 class PasswordResetNotifier(Protocol):
-    """Delivers a set-password link (reset or invite) to the user.
+    """Gets a set-password link (reset or invite) to the user.
 
-    It receives NO link: the implementation calls back
-    `AuthService.issue_set_password_link(user_id, purpose)` at SEND time, so a retried mail gets
-    a fresh link and no secret sits in an outbox. The mail layer provides the real one; see
-    app.infrastructure.auth.notifier for the in-memory and logging twins."""
+    The implementation mints the one-time link itself, by calling
+    `AuthService.issue_set_password_link(user_id, purpose)` when it sends (re-issuing
+    invalidates the earlier unused links; only the token's hash is stored). It returns None
+    when it mailed the link, or the link itself when it could not deliver it (no mail layer):
+    the caller may then show it to an administrator once. The mail layer's notifier enqueues
+    the message with `sensitive=True` so the outbox drops the body once it is sent.
+    See app.infrastructure.auth.notifier."""
 
-    def send(self, user_id: int, purpose: SetPasswordPurpose) -> None: ...
+    def send(self, user_id: int, purpose: SetPasswordPurpose) -> str | None: ...
 
 
 @dataclass(frozen=True)

@@ -54,10 +54,10 @@ class SessionApiTests(unittest.TestCase):
             self.client.post("/api/auth/password-reset/request", json={"email": "ana@example.com"}).status_code, 202
         )
         token = self.h.notifier.sent[0].link.split("reset_token=")[1]
-        ok = self.client.post("/api/auth/password-reset/confirm", json={"token": token, "password": "brand-new-password"})
+        ok = self.client.post("/api/auth/set-password", json={"token": token, "password": "brand-new-password"})
         self.assertEqual(ok.status_code, 200)
         self.assertEqual(self.login("ana@example.com", "brand-new-password").status_code, 200)  # type: ignore[attr-defined]
-        bad = self.client.post("/api/auth/password-reset/confirm", json={"token": token, "password": "brand-new-password"})
+        bad = self.client.post("/api/auth/set-password", json={"token": token, "password": "brand-new-password"})
         self.assertEqual(bad.status_code, 401)
 
 
@@ -88,6 +88,24 @@ class PermissionGuardTests(unittest.TestCase):
         events = self.client.get("/api/sign-ins").json()
         self.assertEqual(events[0]["outcome"], "success")
         self.assertEqual(self.client.post("/api/roles", json={"name": "auditor"}).status_code, 409)
+
+    def test_admin_invites_a_user_and_the_link_is_returned_when_there_is_no_mail(self) -> None:
+        from app.infrastructure.auth.notifier import ReturnLinkPasswordResetNotifier
+        from tests.auth.support import make_harness
+
+        harness = make_harness(notifier_factory=lambda _users: ReturnLinkPasswordResetNotifier(log_link=False))
+        client, harness = build_app(harness)
+        sign_in_as_admin(client, harness)
+        created = client.post("/api/users", json={"email": "new@example.com", "name": "New", "roles": ["viewer"]})
+        self.assertEqual(created.status_code, 201)
+        link = created.json()["set_password_link"]
+        token = link.split("reset_token=")[1]
+        self.assertEqual(
+            client.post("/api/auth/set-password", json={"token": token, "password": "brand-new-password"}).status_code, 200
+        )
+        again = client.post(f"/api/users/{created.json()['id']}/invite")
+        self.assertEqual(again.status_code, 202)
+        self.assertIsNotNone(again.json()["set_password_link"])
 
     def test_items_routes_are_protected(self) -> None:
         from fastapi.testclient import TestClient

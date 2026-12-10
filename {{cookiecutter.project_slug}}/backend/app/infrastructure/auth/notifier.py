@@ -2,12 +2,10 @@
 
 The Protocol (app.domain.auth.PasswordResetNotifier) hands the notifier only `(user_id,
 purpose)`. A notifier that delivers a link calls `issuer(user_id, purpose)` -- bound to
-`AuthService.issue_set_password_link` with `attach()` -- at SEND time: a retried mail mints a
-fresh link and no secret sits in an outbox.
+`AuthService.issue_set_password_link` with `attach()`. Re-issuing invalidates earlier links.
 
-The mail layer's notifier (wired by the composition root) resolves the user, calls `issuer`
-and mails the link. Until then the logging one is the default: it logs the link in `local`
-env only, so a token never reaches production logs.
+Without a mail layer `ReturnLinkPasswordResetNotifier` hands the link back to the caller; with
+one, `mail_notifier.MailPasswordResetNotifier` mails it (sensitive outbox entry).
 """
 
 from __future__ import annotations
@@ -30,7 +28,7 @@ class SentLink:
     link: str
 
 
-class _Attachable:
+class Attachable:
     _issuer: LinkIssuer | None = None
 
     def attach(self, issuer: LinkIssuer) -> None:
@@ -43,22 +41,28 @@ class _Attachable:
         return self._issuer(user_id, purpose)
 
 
-class InMemoryPasswordResetNotifier(_Attachable):
-    """Records every message with the link minted at send time (tests)."""
+class InMemoryPasswordResetNotifier(Attachable):
+    """Records every message with the link minted at send time; behaves as if it were mailed
+    (returns None). Tests."""
 
     def __init__(self) -> None:
         self.sent: list[SentLink] = []
 
-    def send(self, user_id: int, purpose: SetPasswordPurpose) -> None:
+    def send(self, user_id: int, purpose: SetPasswordPurpose) -> str | None:
         self.sent.append(SentLink(user_id, purpose, self._issue(user_id, purpose)))
+        return None
 
 
-class LoggingPasswordResetNotifier(_Attachable):
-    def __init__(self, *, show_link: bool) -> None:
-        self._show_link = show_link
+class ReturnLinkPasswordResetNotifier(Attachable):
+    """No mail layer: nothing can be delivered, so the link goes back to the caller (the API
+    shows it once to the administrator who invited the user). Public reset requests
+    discard it. In `local` env the link is also logged."""
 
-    def send(self, user_id: int, purpose: SetPasswordPurpose) -> None:
-        if self._show_link:
-            log.info("set-password link (%s) for user %d: %s", purpose.value, user_id, self._issue(user_id, purpose))
-        else:
-            log.warning("%s link requested for user %d but no mail layer is configured", purpose.value, user_id)
+    def __init__(self, *, log_link: bool) -> None:
+        self._log_link = log_link
+
+    def send(self, user_id: int, purpose: SetPasswordPurpose) -> str | None:
+        link = self._issue(user_id, purpose)
+        if self._log_link:
+            log.info("set-password link (%s) for user %d: %s", purpose.value, user_id, link)
+        return link

@@ -13,6 +13,8 @@ from pydantic import BaseModel
 
 from app.application.item_service import ItemService
 {%- if cookiecutter.auth == "password" %}
+from app.application.auth import actor_of
+from app.domain.identity import Principal
 from app.domain.permissions import P
 from app.infrastructure.auth.deps import require_permission
 {%- endif %}
@@ -48,11 +50,16 @@ def build_router(service: ItemService) -> APIRouter:
         response_model=ItemOut,
         status_code=201,
 {%- if cookiecutter.auth == "password" %}
-        dependencies=[Depends(require_permission(P.ITEMS_CREATE))],
-{%- endif %}
+    )
+    def create_item(
+        payload: ItemIn, principal: Principal = Depends(require_permission(P.ITEMS_CREATE))
+    ) -> ItemOut:
+        item = service.create_item(payload.name, payload.source, actor_of(principal.user))
+{%- else %}
     )
     def create_item(payload: ItemIn) -> ItemOut:
         item = service.create_item(payload.name, payload.source)
+{%- endif %}
         return ItemOut(id=item.id, name=item.name, source=item.source, created_at=item.created_at)  # type: ignore[arg-type]
 
     return router

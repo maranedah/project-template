@@ -101,6 +101,11 @@ class InMemorySessionRepository:
     def delete_for_user(self, user_id: int) -> None:
         self._sessions = {k: v for k, v in self._sessions.items() if v.user_id != user_id}
 
+    def delete_expired(self, now: datetime) -> int:
+        keep = {k: v for k, v in self._sessions.items() if v.expires_at > now}
+        removed, self._sessions = len(self._sessions) - len(keep), keep
+        return removed
+
 
 class InMemorySetPasswordTokenRepository:
     def __init__(self, users: InMemoryUserRepository, sessions: InMemorySessionRepository) -> None:
@@ -113,6 +118,11 @@ class InMemorySetPasswordTokenRepository:
 
     def get(self, token_hash: str) -> SetPasswordToken | None:
         return self._tokens.get(token_hash)
+
+    def delete_expired(self, now: datetime) -> int:
+        keep = {k: v for k, v in self._tokens.items() if v.used_at is None and v.expires_at > now}
+        removed, self._tokens = len(self._tokens) - len(keep), keep
+        return removed
 
     def invalidate_unused(self, user_id: int, now: datetime) -> None:
         for key, token in self._tokens.items():

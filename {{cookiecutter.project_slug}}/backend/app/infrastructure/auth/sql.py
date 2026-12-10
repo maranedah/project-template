@@ -214,6 +214,10 @@ class SqlSessionRepository:
         with self._engine.begin() as conn:
             conn.execute(delete(t.sessions).where(t.sessions.c.user_id == user_id))
 
+    def delete_expired(self, now: datetime) -> int:
+        with self._engine.begin() as conn:
+            return conn.execute(delete(t.sessions).where(t.sessions.c.expires_at <= now)).rowcount
+
 
 class SqlSetPasswordTokenRepository:
     def __init__(self, engine: Engine) -> None:
@@ -238,6 +242,13 @@ class SqlSetPasswordTokenRepository:
         return SetPasswordToken(
             r.token_hash, r.user_id, SetPasswordPurpose(r.purpose), r.expires_at, r.created_at, r.used_at
         )  # fmt: skip
+
+    def delete_expired(self, now: datetime) -> int:
+        tokens = t.set_password_tokens
+        with self._engine.begin() as conn:
+            return conn.execute(
+                delete(tokens).where((tokens.c.expires_at <= now) | tokens.c.used_at.is_not(None))
+            ).rowcount
 
     def invalidate_unused(self, user_id: int, now: datetime) -> None:
         with self._engine.begin() as conn:
