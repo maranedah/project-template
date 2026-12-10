@@ -1,0 +1,2 @@
+# Template maintenance only (bake tests). Exact pins.
+cookiecutter==2.7.1

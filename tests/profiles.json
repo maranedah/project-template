@@ -1,0 +1,15 @@
+{
+  "default": {},
+  "minimal": {
+    "use_worker": "no", "mail": "none", "auth": "none", "use_storage": "no",
+    "use_entra": "no", "use_claveunica": "no", "use_firmagob": "no"
+  },
+  "full": {
+    "use_worker": "yes", "mail": "graph", "auth": "password", "use_storage": "yes",
+    "use_entra": "yes", "use_claveunica": "yes", "use_firmagob": "yes"
+  },
+  "smtp-entra": {
+    "use_worker": "no", "mail": "smtp", "auth": "password", "use_storage": "no",
+    "use_entra": "yes", "use_claveunica": "no", "use_firmagob": "no"
+  }
+}

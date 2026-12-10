@@ -1,36 +1,46 @@
-# PROJECT_NAME
+# project-template
 
-<!-- FILL: one-line description of what this project does and for whom. -->
+Cookiecutter template for a hexagonal FastAPI + React project with docker compose,
+GitHub Actions, Terraform on GCP and the Claude Code setup (rules, skills, docs tree).
+It carries the reusable layers proven on TrazaCard (gestion-tarjetas-gift-card): mail,
+sign-in, file storage, audit, explicit state machines, periodic tasks, integration
+checks and local simulators of the external services.
 
-Bootstrapped from `project-template`. If `PROJECT_NAME` still appears anywhere in this
-repo, the template has not been initialized — follow [.claude/INIT.md](.claude/INIT.md) first.
-
-## Quickstart
+## Generate a project
 
 ```bash
-cp .env.example .env      # fill secrets, pick ports (.claude/INIT.md step 3)
-make verify               # tests + build + full stack + e2e
-make up                   # start the stack
+pipx install cookiecutter==2.7.1           # or: pip install cookiecutter==2.7.1
+cookiecutter /home/mauro/projects/project-template
+# non-interactive:
+cookiecutter --no-input /home/mauro/projects/project-template \
+  project_name="Gestión Municipal" backend_port=8110 frontend_port=3110 db_port=5542 \
+  mail=smtp auth=password use_entra=yes use_storage=yes
 ```
 
-Backend: http://localhost:${APP_BACKEND_PORT} · Frontend: http://localhost:${APP_FRONTEND_PORT}
+Then follow the printed next step and the generated `.claude/INIT.md`.
 
-## Where everything is
+## Options
 
-| Path | Purpose |
-|---|---|
-| [.claude/CLAUDE.md](.claude/CLAUDE.md) | Task router — which docs to read for which task |
-| [docs/00-index.md](docs/00-index.md) | Full documentation map |
-| [docs/01-project-definition/](docs/01-project-definition/) | Problem, workflows, success criteria, KPIs |
-| [backend/](backend/) | FastAPI, hexagonal (`app/domain` → `app/application` → `app/infrastructure`); runtime logs in `backend/var/log/` |
-| [frontend/](frontend/) | React + Vite, atomic design; Selenium UI suite in `frontend/e2e/` |
-| [Makefile](Makefile) | Canonical commands — the only place commands are defined |
+| Option | Values | What it adds |
+|---|---|---|
+| `backend_port`, `frontend_port`, `db_port`, `mail_port` | numbers | Host ports. Take the next free +10 per project so stacks run side by side. |
+| `use_worker` | no, yes | Lease-queue worker on Postgres. |
+| `mail` | smtp, graph, none | Outbound mail port + adapter; a local mail catcher in compose; redirect-all switch for dev. |
+| `auth` | password, none | Users, password sign-in, sessions, roles and permissions as data. |
+| `use_entra` | no, yes | Microsoft Entra ID sign-in (OIDC); a local fake IdP. Needs `auth=password`. |
+| `use_claveunica` | no, yes | ClaveÚnica sign-in (OIDC); a local fake. Needs `auth=password`. |
+| `use_storage` | yes, no | File storage on the S3 API (MinIO locally, GCS through HMAC keys). |
+| `use_firmagob` | no, yes | FirmaGob advanced signature connector and a local simulator. |
 
-## Template conventions (non-negotiable)
+Which files belong to which option: `hooks/post_gen_project.py` (`LAYER_PATHS`).
 
-- Exact-pin dependencies (`==`) in `requirements*.txt`; `pyproject.toml` packs the backend as a library.
-- Tests are `unittest.TestCase` classes, run in parallel via `pytest -n auto`.
-- No hot reload in docker compose — see [docs/04-findings/0001-no-hot-reload-in-compose.md](docs/04-findings/0001-no-hot-reload-in-compose.md).
-- Every task: own `feat/T-NNNN-slug` branch off `develop`; `main` only receives PRs from `develop`.
-- Every datum has a `source`; every benchmark lands in [docs/04-findings/benchmarks/](docs/04-findings/benchmarks/).
-# project-template
+## Work on the template
+
+```bash
+make bake        # generate the default project into .bake/
+make test        # generate every option profile and run its lint + unit tests
+```
+
+Layout: `cookiecutter.json` (options), `hooks/` (validation and pruning),
+`{{cookiecutter.project_slug}}/` (the project), `tests/` (bake tests). Template rules for
+maintainers: [CLAUDE.md](CLAUDE.md).
