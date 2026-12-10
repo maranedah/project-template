@@ -12,6 +12,15 @@ docker compose exec db pg_dump -U app app | gzip > var/backup-$(date +%F).sql.gz
 gunzip -c var/backup-YYYY-MM-DD.sql.gz | docker compose exec -T db psql -U app app
 ```
 
+**Run `ANALYZE` after every `pg_restore`/`psql` restore**: a restored database has no
+planner statistics, and queries that took milliseconds can take seconds until it runs
+(`docker compose exec db psql -U app app -c ANALYZE`). Dump/restore with the
+`postgres:<major>` image matching the server, not the runner's newer client.
+
+**Cloud dev DB is disposable**: the Postgres VM keeps data on its boot disk and is not
+backed up. Recreating it empties it; redeploy with the `seed` flag. For prod data use
+Cloud SQL, or a persistent disk plus scheduled dumps to the file bucket.
+
 **Restore drill**: after the first real backup, restore it into a scratch DB once and
 record the result in [04-findings](../../04-findings/00-index.md). An untested backup
 is not a backup.

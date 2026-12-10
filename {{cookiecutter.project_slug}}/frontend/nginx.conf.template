@@ -1,0 +1,31 @@
+# Production frontend: serve the built SPA, proxy /api to the backend service.
+# The backend is never exposed directly — user traffic enters only here
+# (docs/03-technical/04-architecture-definition/02-connections.md).
+# The official nginx image runs envsubst over /etc/nginx/templates/*.template at start,
+# for the variables defined in the environment only (nginx's own $vars stay intact).
+# Defaults (Dockerfile) are the compose stack; Cloud Run sets them in terraform/frontend.
+#   API_UPSTREAM    where /api goes (compose: http://backend:8000)
+#   API_HOST        Host header for the upstream (Cloud Run routes by it)
+#   NGINX_RESOLVER  DNS server (compose: Docker's; Cloud Run: the VPC metadata resolver)
+server {
+    listen 80;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # A variable in proxy_pass makes nginx resolve the name per request (Cloud Run IPs
+    # change; a name resolved once at start would go stale).
+    resolver ${NGINX_RESOLVER} valid=30s ipv6=off;
+
+    location /api/ {
+        set $upstream ${API_UPSTREAM};
+        proxy_pass $upstream;
+        proxy_ssl_server_name on;
+        proxy_set_header Host ${API_HOST};
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+    }
+
+    location / {
+        try_files $uri /index.html;
+    }
+}

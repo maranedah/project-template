@@ -4,69 +4,69 @@ Read this when: changing workflows, or a deploy behaved unexpectedly.
 
 ## Pipeline
 
-`main.yaml` composes reusable workflows (`workflow_call` + `secrets: inherit`):
+`.github/workflows/main.yaml` composes reusable workflows (`workflow_call` +
+`secrets: inherit`); project constants (prefix, region, worker) come from the rendered
+`.github/project.env`, which every job loads into the environment.
 
 ```
-push feat/** ──────► checks ─► build-images                     (validation only)
-push develop ──────► checks ─► build-images ─► deploy dev ─► e2e
-PR develop→main ───► checks ─► build-images                     (gate for merge)
-push main (merge) ─► checks ─► build-images ─► deploy prod ─► e2e
+PR → develop | main ► changes, checks ‖ integration ‖ build-images (no push)
+push develop ───────► … build-images (push) ─► deploy dev ─► smoke      (e2e-cloud afterwards)
+push main ──────────► … deploy prod ─► smoke, only if vars.PROD_DEPLOY=true + prod secrets
 ```
 
-- `concurrency: deploy-<branch>` + cancel-in-progress: superseded runs die early.
-- Task completion requires the branch's run green: `gh run watch` (see /finish-task).
-
-## Branch model
-
-`feat/T-NNNN-slug` → PR → `develop` (auto-deploys dev) → PR `develop`→`main`
-(protected; checks must pass) → merge auto-deploys prod. Direct pushes to `main` are
-blocked by branch protection (`.claude/INIT.md` step 2).
+- Branch model: `feat/*` → PR → `develop` (auto-deploys dev) → PR `develop`→`main`
+  (prod, inert until a prod project exists). Branch protection:
+  [`.claude/INIT.md`](../../../.claude/INIT.md) step 2.
+- Task completion = the branch's run green: `gh run watch` (see /finish-task).
+- Targets: **local `make test` under 1 min; push to green smoke under 3 min.** Profile
+  first ([../07-e2e-validation/04-integration-tests.md](../07-e2e-validation/04-integration-tests.md));
+  file measurements in [benchmarks/time.md](../../04-findings/benchmarks/time.md).
 
 ## Fast path (reference: TrazaCard `.github/workflows/`)
 
-Acceptance targets, measured and filed in
-[benchmarks/time.md](../../04-findings/benchmarks/time.md): **local `make test` under
-1 min; push to a green smoke test under 3 min.** Profile first
-([../07-e2e-validation/04-integration-tests.md](../07-e2e-validation/04-integration-tests.md)).
-
-- **`changes` job.** Diffs against the last *green* run of the branch (PR: its base) with
-  the compare API, no checkout: a change whose deploy failed stays pending. Outputs per
-  area: `backend`, `frontend`, `terraform`, `migrate` (migrations, DB module), `seed`
-  (seed code + migrations). Unknown base, >300 files or `workflow_dispatch forzar` → all
-  true.
-- **Parallel jobs.** lint, unit, frontend, integration (sharded) and image builds start
-  together; deploy needs all of them. Images build with `:<sha>` before the checks end, so
-  they are not deployable until deploy moves the `:<env>` tag.
+- **`changes`** diffs against the last *green* run of the branch (PR: its base) with the
+  compare API, no checkout, so a change whose deploy failed stays pending. Outputs:
+  `backend`, `migrate`, `frontend` (image inputs), `terraform`, `run-migrations`, `seed`.
+  Unknown base, >300 files or dispatch `force` → all true.
+- **Parallel.** lint, unit, frontend, integration and image builds start together; deploy
+  needs all. Images are tagged `:<sha>` before the checks end, so they are not deployable
+  until deploy moves the `:<env>` tag.
+- **Frontend image.** Built on the runner (`vite build`; `node_modules` restored by
+  `actions/cache` keyed by the lockfile) and packed by `frontend/Dockerfile.ci` with a
+  plain `docker build`/`push`: BuildKit's GHA cache reported CACHED but returned no
+  blobs, so `npm` re-ran (146 s). Typecheck lives in the parallel `frontend` check and is
+  skipped in the image build; local `Dockerfile` keeps both gates. Forced full run went
+  6m47s → 3m00s, a frontend change 3m31s → 2m24s.
+- **Other images** use buildx with the registry cache in Artifact Registry (`:buildcache`,
+  `mode=max`, OCI) on develop/main. PRs keep the GHA cache: WIF rejects PR refs.
 - **Deploy only what changed.** Terraform (fmt, validate, saved plan, apply) only when
-  `terraform/` changed; services and jobs ignore `image` in terraform and are rolled out
-  by digest with `gcloud run services|jobs update`, in parallel; migrations run before the
-  API/worker roll out; the seed runs alongside only if its inputs changed.
-- **Caches.** Venv (key: hash of `pyproject.toml`), apt, the integration template dump,
-  npm + `.next/cache`, Docker layers, terraform providers. Sparse checkout per job.
-- **Runners.** Private-repo runners have 2 vCPU: measure xdist `-n`, shard by cost.
-- **Postgres tools.** Dump/restore with the `postgres:<major>` image (same doc).
-- **S3 stand-in.** CI has no MinIO image to pull: run a `moto_server` from a cached
-  virtualenv (`moto[server]==<pin>`) on `:9000` and create the bucket with boto3.
+  `terraform/` changed. Otherwise images roll by digest in parallel with
+  `gcloud run services|jobs update` (worker: `gcloud beta run worker-pools update`);
+  Terraform ignores `image` after creation. Order: jobs get the image → migrations →
+  backend/worker/frontend, seed and `:<env>` tags in parallel (seed only if its inputs
+  changed or dispatch `seed`). Dispatch `verify` runs the `verify-integrations` job.
+- **Caches.** venv at `backend/.venv` (key: pins + `pyproject.toml`; touched after a
+  restore so `make` does not rebuild it), apt, integration template dump, npm, Docker
+  layers, terraform providers. Sparse checkout per job.
+- **Runners** have 2 vCPU: measure xdist `-n`, shard by cost. Dump/restore with the
+  `postgres:<major>` image ([03-backup-restore.md](03-backup-restore.md)).
+- **S3 stand-in.** No MinIO image to pull in CI: run `moto_server` from a cached venv
+  (`moto[server]==<pin>`) on `:9000` and create the bucket with boto3.
+
+## Post-deploy tests
+
+- **Smoke** (`e2e.yml`, blocks): `make smoke BASE_URL=<frontend url>` — the SPA is served
+  and `/api` answers through the frontend → backend path. Needs secret `E2E_BASE_URL_DEV|PROD`.
+- **Full suite** (`e2e-cloud.yml`, non-blocking): `workflow_run` after a green develop run;
+  own concurrency group, so a newer push cancels the one in flight (**freeze pushes to
+  get a full timing**); 2 pytest workers on the 2-vCPU runner.
 
 ## GitHub and GCP gotchas
 
-- Reusable workflows cannot raise the caller's token: put `permissions: id-token: write`
-  (plus `contents: read`, `actions: read` for `changes`) in the **caller** workflow, or
-  keyless auth fails inside the callee.
-- Branch protection and rulesets on **private repos need GitHub Pro**; without it
-  "main is protected" is a convention, so record the decision in the decision log.
-- `develop` is the default branch (PRs target it) and deploys dev; `main` is for prod,
-  inert until a prod project exists (`vars.PROD_DEPLOY`). Deploy branches keep
-  `cancel-in-progress: false`: cancelling an apply half-way locks the state.
-- WIF must list each deploying branch
-  ([02-terraform.md](02-terraform.md)); a new deploying branch fails auth until added.
-
-## Deploy-time optimization checklist
-
-- Images build with buildx + `cache-from/to: type=gha` — dependency layers hit cache.
-- `paths-filter` skips images whose context didn't change (a docs-only push builds
-  nothing).
-- Keyless GCP auth via Workload Identity Federation — no key files, no key rotation.
-- Terraform: `fmt -check` + `validate` gate; plan saved as artifact, applied from it.
-- Measure: pipeline duration is a KPI candidate; changes >±20% need a
-  [benchmarks/time.md](../../04-findings/benchmarks/time.md) entry.
+- Reusable workflows cannot raise the caller's token: `permissions: id-token: write`
+  (plus `contents: read`, `actions: read`) live in the **caller**, or keyless auth fails.
+- Branch protection on **private repos needs GitHub Pro**; without it "main is
+  protected" is a convention: record the decision.
+- Deploy branches keep `cancel-in-progress: false`: cancelling an apply locks the state.
+- WIF must list each deploying branch ([02-terraform.md](02-terraform.md)); PR runs
+  cannot authenticate, so they never push or deploy.
