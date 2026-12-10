@@ -3,3 +3,7 @@ variable "region" { type = string }
 variable "env" { type = string }
 variable "prefix" { type = string }
 variable "image" { type = string }
+variable "network" { type = string }
+variable "subnetwork" { type = string }
+variable "api_url" { type = string }
+variable "service_account" { type = string }

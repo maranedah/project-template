@@ -1,0 +1,65 @@
+# Reusable integration gate — `make test-integration` against a Postgres service. The
+# migrated template database is restored from a cache keyed by what shapes it
+# (migrations + pins); only a miss rebuilds it. The make target owns how the template is
+# built and cloned per pytest-xdist worker; the cache path below is where it keeps dumps.
+name: integration
+
+on:
+  workflow_call:
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: app
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U app" --health-interval 2s
+          --health-timeout 5s --health-retries 30
+    env:
+      APP_DATABASE_URL: postgresql+psycopg://app:app@localhost:5432/app
+      APP_DATABASE_SYNC_URL: postgresql+psycopg://app:app@localhost:5432/app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # make parses the whole Makefile: its venv rule names frontend/e2e/requirements.txt
+          sparse-checkout: |
+            backend
+            frontend/e2e/requirements.txt
+            Makefile
+            .github
+      - uses: ./.github/actions/backend
+
+      - name: Restore template dump
+        id: dump
+        uses: actions/cache/restore@v4
+        with:
+          path: backend/.it-cache
+          key: it-pg16-${{ hashFiles('backend/db/migrations/**', 'backend/requirements.txt') }}
+
+      # pg_dump/pg_restore as in the server (16): the runner's own client is newer, writes
+      # archives a 16 client cannot read and sets parameters a 16 server rejects.
+      - name: Postgres 16 client tools
+        run: |
+          mkdir -p ~/pg16
+          for t in pg_dump pg_restore; do
+            printf '#!/bin/sh\nexec docker run --rm --network host --user %s -v "%s:%s" postgres:16 %s "$@"\n' \
+              "$(id -u):$(id -g)" "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE" "$t" > ~/pg16/$t
+            chmod +x ~/pg16/$t
+          done
+          echo "$HOME/pg16" >> "$GITHUB_PATH"
+
+      - name: Integration tests
+        run: make test-integration
+
+      - name: Save template dump
+        if: steps.dump.outputs.cache-hit != 'true' && success()
+        uses: actions/cache/save@v4
+        with:
+          path: backend/.it-cache
+          key: it-pg16-${{ hashFiles('backend/db/migrations/**', 'backend/requirements.txt') }}

@@ -36,6 +36,7 @@
   },
   "_copy_without_render": [
     ".github/workflows/*",
+    ".github/actions/*/*",
     ".claude/skills/*",
     "tools/personas/*",
     "frontend/src/api/*",

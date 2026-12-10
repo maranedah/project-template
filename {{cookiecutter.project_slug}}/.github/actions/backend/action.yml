@@ -1,0 +1,48 @@
+# Backend toolchain for the check jobs: Python 3.12 and the virtualenv at backend/.venv
+# (the path the Makefile uses), cached by the hash of the pins and pyproject.toml: a hit
+# needs no install at all. Optional apt packages are cached too.
+name: backend-setup
+description: Python venv at backend/.venv (cached) + optional system packages (cached)
+
+inputs:
+  apt:
+    description: Space-separated apt packages to install (empty = none)
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      id: py
+      with:
+        python-version: "3.12"
+
+    - name: System packages (cached)
+      if: inputs.apt != ''
+      uses: awalsh128/cache-apt-pkgs-action@v2.0.4
+      with:
+        packages: ${{ inputs.apt }}
+        version: "1"
+
+    - name: Restore virtualenv
+      id: venv
+      uses: actions/cache@v4
+      with:
+        path: backend/.venv
+        key: venv-${{ runner.os }}-py${{ steps.py.outputs.python-version }}-${{ hashFiles('backend/requirements.txt', 'backend/requirements-dev.txt', 'backend/pyproject.toml') }}
+
+    - name: Install backend
+      shell: bash
+      run: |
+        # A cached venv already holds the editable install: it points at this same
+        # checkout path, and its metadata changes only with pyproject.toml (the key).
+        if [ "${{ steps.venv.outputs.cache-hit }}" != "true" ]; then
+          python -m venv backend/.venv
+          backend/.venv/bin/pip install -q --upgrade pip
+          backend/.venv/bin/pip install -q -r backend/requirements.txt -r backend/requirements-dev.txt
+          backend/.venv/bin/pip install -q --no-deps -e backend
+        fi
+        echo "$GITHUB_WORKSPACE/backend/.venv/bin" >> "$GITHUB_PATH"
+        # make treats a venv older than its requirements as stale; a restored cache is.
+        touch backend/.venv

@@ -1,0 +1,69 @@
+# Full Selenium suite against the deployed dev environment (`make e2e-cloud`), after every
+# green CI/CD run on develop. Non-blocking by design: it takes minutes, so it runs as its
+# own workflow (its own concurrency group: a newer deploy cancels a stale suite, so freeze
+# pushes to get a full timing) and never holds the next push's pipeline. The smoke test in
+# e2e.yml stays the deploy gate. Two pytest workers: the runner has 2 vCPU.
+name: e2e-cloud
+
+on:
+  workflow_run:
+    workflows: [CI/CD]
+    types: [completed]
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-cloud-dev
+  cancel-in-progress: true
+
+jobs:
+  suite:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      BASE_URL: ${{ secrets.E2E_BASE_URL_DEV }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.BASE_URL != ''
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          sparse-checkout: |
+            frontend/e2e
+            Makefile
+
+      - uses: actions/setup-python@v5
+        if: env.BASE_URL != ''
+        id: py
+        with:
+          python-version: "3.12"
+
+      - name: Restore the e2e virtualenv
+        if: env.BASE_URL != ''
+        id: venv
+        uses: actions/cache@v4
+        with:
+          path: frontend/e2e/.venv
+          key: e2e-venv-${{ runner.os }}-py${{ steps.py.outputs.python-version }}-${{ hashFiles('frontend/e2e/requirements.txt') }}
+
+      - name: e2e virtualenv
+        if: env.BASE_URL != '' && steps.venv.outputs.cache-hit != 'true'
+        run: |
+          python -m venv frontend/e2e/.venv
+          frontend/e2e/.venv/bin/pip install -q -r frontend/e2e/requirements.txt
+
+      # Chrome is preinstalled on the runner; Selenium Manager matches its chromedriver.
+      - name: Selenium suite against dev (make e2e-cloud)
+        if: env.BASE_URL != ''
+        run: make e2e-cloud BASE_URL="$BASE_URL" E2E_PYTEST="$PWD/frontend/e2e/.venv/bin/pytest" E2E_CLOUD_WORKERS=2
+
+      - name: Screenshots
+        if: always() && env.BASE_URL != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-cloud-screenshots
+          path: frontend/e2e/screenshots
+          retention-days: 14
