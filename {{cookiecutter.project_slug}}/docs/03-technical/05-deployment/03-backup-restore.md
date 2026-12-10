@@ -12,6 +12,19 @@ docker compose exec db pg_dump -U app app | gzip > var/backup-$(date +%F).sql.gz
 gunzip -c var/backup-YYYY-MM-DD.sql.gz | docker compose exec -T db psql -U app app
 ```
 
+{% if cookiecutter.use_storage == "yes" -%}
+**Backup to the storage bucket.** `python -m app.backup` (compose:
+`docker compose exec backend python -m app.backup`) runs `pg_dump` (custom format) and stores
+`<APP_BACKUP_PREFIX>/<UTC timestamp>.dump` in the file-storage bucket. The backend image
+carries the PGDG client of the same major version as the `db` image: a dump from a newer
+`pg_dump` does not restore on an older server, so bump both together. Schedule it from
+Cloud Scheduler hitting a Cloud Run job that runs the same command. Keep a **separate bucket
+with versioning** for backups in production (set `APP_BACKUP_PREFIX`, or point a second
+deployment at it), and let a lifecycle rule do the retention: the app never deletes backups.
+Restore: download the object (`FileStorage.get_to_file` or `gcloud storage cp`), then
+`pg_restore --clean --if-exists --no-owner -d <db> file.dump`.
+
+{% endif -%}
 **Restore drill**: after the first real backup, restore it into a scratch DB once and
 record the result in [04-findings](../../04-findings/00-index.md). An untested backup
 is not a backup.

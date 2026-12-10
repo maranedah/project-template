@@ -19,6 +19,20 @@ from app.infrastructure.persistence.repositories import SqlItemRepository
 from app.settings import Settings, load_settings
 
 # ── imports: layers ──
+{%- if cookiecutter.use_storage == "yes" %}
+# isort: off
+from app.application.backup import BackupService
+from app.application.files import FileService
+from app.infrastructure.storage.pg_dump import PgDumpDumper
+from app.infrastructure.storage.s3 import S3FileStorage
+# isort: on
+{%- endif %}
+{%- if cookiecutter.use_firmagob == "yes" %}
+# isort: off
+from app.application.signature import SignatureService
+from app.infrastructure.signature.firmagob import FirmaGobSigner
+# isort: on
+{%- endif %}
 # ── end imports ──
 
 
@@ -35,6 +49,37 @@ def build_job_queue(settings: Settings, engine: Engine) -> PostgresJobQueue:
 
 
 # ── builders: layers ──
+{%- if cookiecutter.use_storage == "yes" %}
+
+
+def build_file_storage(settings: Settings) -> S3FileStorage:
+    return S3FileStorage(
+        bucket=settings.storage_bucket,
+        endpoint=settings.storage_endpoint or None,
+        access_key=settings.storage_access_key or None,
+        secret_key=settings.storage_secret_key or None,
+        region=settings.storage_region,
+        public_endpoint=settings.storage_public_endpoint or None,
+    )
+
+
+def build_file_service(settings: Settings) -> FileService:
+    return FileService(build_file_storage(settings))
+
+
+def build_backup_service(settings: Settings) -> BackupService:
+    return BackupService(
+        PgDumpDumper(settings.database_sync_url),
+        build_file_storage(settings),
+        prefix=settings.backup_prefix,
+    )
+{%- endif %}
+{%- if cookiecutter.use_firmagob == "yes" %}
+
+
+def build_signature_service(settings: Settings) -> SignatureService:
+    return SignatureService(FirmaGobSigner.from_settings(settings))
+{%- endif %}
 # ── end builders ──
 
 
@@ -55,10 +100,12 @@ def build_api() -> FastAPI:
 {%- endif %}
 {%- if cookiecutter.use_storage == "yes" %}
     # ── storage ──
+    # No routes ship with the layer: build_file_service(settings) where a feature needs files.
     # ── end storage ──
 {%- endif %}
 {%- if cookiecutter.use_firmagob == "yes" %}
     # ── signature ──
+    # No routes ship with the layer: build_signature_service(settings) where a feature signs.
     # ── end signature ──
 {%- endif %}
     return create_app(build_item_service(engine), routers=routers)

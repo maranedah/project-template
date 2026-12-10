@@ -40,6 +40,29 @@ services:
       APP_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-app}@db:5432/${POSTGRES_DB:-app}
       APP_ENV: ${APP_ENV:-local}
       APP_LOG_LEVEL: ${APP_LOG_LEVEL:-INFO}
+{%- if cookiecutter.use_storage == "yes" %}
+      # ── storage ──
+      APP_STORAGE_ENDPOINT: http://minio:9000        # in-network; browsers get the public host
+      APP_STORAGE_PUBLIC_ENDPOINT: http://localhost:${APP_STORAGE_PORT:-{{ cookiecutter.storage_port }}}
+      APP_STORAGE_BUCKET: ${APP_STORAGE_BUCKET:-{{ cookiecutter.resource_prefix }}-files}
+      APP_STORAGE_ACCESS_KEY: ${APP_STORAGE_ACCESS_KEY:-minio}
+      APP_STORAGE_SECRET_KEY: ${APP_STORAGE_SECRET_KEY:-minio-secret}
+      APP_STORAGE_REGION: ${APP_STORAGE_REGION:-us-east-1}
+      APP_BACKUP_PREFIX: ${APP_BACKUP_PREFIX:-backups}
+      # ── end storage ──
+{%- endif %}
+{%- if cookiecutter.use_firmagob == "yes" %}
+      # ── signature ──
+      APP_FIRMAGOB_ENVIRONMENT: ${APP_FIRMAGOB_ENVIRONMENT:-simulator}
+      APP_FIRMAGOB_BASE_URL: ${APP_FIRMAGOB_COMPOSE_BASE_URL:-http://fake-firmagob:8101/firma/v2}
+      APP_FIRMAGOB_API_TOKEN: ${APP_FIRMAGOB_API_TOKEN:-fake-key}
+      APP_FIRMAGOB_SECRET: ${APP_FIRMAGOB_SECRET:-fake-firmagob-secret}
+      APP_FIRMAGOB_ENTITY: ${APP_FIRMAGOB_ENTITY:-Subsecretaría General de la Presidencia}
+      APP_FIRMAGOB_PURPOSE_ATTENDED: ${APP_FIRMAGOB_PURPOSE_ATTENDED:-Propósito General}
+      APP_FIRMAGOB_PURPOSE_UNATTENDED: ${APP_FIRMAGOB_PURPOSE_UNATTENDED:-Desatendido}
+      APP_FIRMAGOB_TEST_RUN: ${APP_FIRMAGOB_TEST_RUN:-}
+      # ── end signature ──
+{%- endif %}
     # Explicit command (no --reload — see header). logging.yaml duplicates ERROR+
     # lines into var/log/backend-errors.log (bind-mounted below) for one-file debugging.
     command: ["uvicorn", "--factory", "app.composition:build_api", "--host", "0.0.0.0", "--port", "8000", "--log-config", "logging.yaml"]
@@ -51,6 +74,14 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+{%- if cookiecutter.use_storage == "yes" %}
+      minio-init:
+        condition: service_completed_successfully
+{%- endif %}
+{%- if cookiecutter.use_firmagob == "yes" %}
+      fake-firmagob:
+        condition: service_started
+{%- endif %}
 
   frontend:
     build: ./frontend
@@ -93,12 +124,52 @@ services:
 {%- endif %}
 {%- if cookiecutter.use_storage == "yes" %}
   # ── storage ──
+  # MinIO = the S3 API locally; GCS or AWS S3 in the cloud, same adapter. Images pinned by
+  # release tag + digest. `minio-init` creates the bucket once and exits.
+  minio:
+    image: minio/minio:RELEASE.2025-09-07T16-13-09Z@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${APP_STORAGE_ACCESS_KEY:-minio}
+      MINIO_ROOT_PASSWORD: ${APP_STORAGE_SECRET_KEY:-minio-secret}
+    ports:
+      - "${APP_STORAGE_PORT:-{{ cookiecutter.storage_port }}}:9000"                  # S3 API
+      - "${APP_STORAGE_CONSOLE_PORT:-{{ cookiecutter.storage_port | int + 1 }}}:9001"  # web console
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  minio-init:
+    image: minio/mc:RELEASE.2025-08-13T08-35-41Z@sha256:a7fe349ef4bd8521fb8497f55c6042871b2ae640607cf99d9bede5e9bdf11727
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MC_USER: ${APP_STORAGE_ACCESS_KEY:-minio}
+      MC_PASSWORD: ${APP_STORAGE_SECRET_KEY:-minio-secret}
+      MC_BUCKET: ${APP_STORAGE_BUCKET:-{{ cookiecutter.resource_prefix }}-files}
+    entrypoint: ["/bin/sh", "-c", "mc alias set local http://minio:9000 $$MC_USER $$MC_PASSWORD && mc mb --ignore-existing local/$$MC_BUCKET"]
+    restart: "no"
   # ── end storage ──
 {%- endif %}
 {%- if cookiecutter.use_firmagob == "yes" %}
   # ── signature ──
+  # FirmaGob simulator (OTP 123456): same contract as the real API v2, so the backend has one
+  # code path. To use the real test environment, set APP_FIRMAGOB_* in .env (see
+  # docs/03-technical/01-project-organization/05-firmagob.md) and APP_FIRMAGOB_COMPOSE_BASE_URL.
+  fake-firmagob:
+    build: ./fakes/fake-firmagob
+    ports:
+      - "${APP_SIGNATURE_PORT:-{{ cookiecutter.signature_port }}}:8101"
   # ── end signature ──
 {%- endif %}
 
 volumes:
   pgdata:
+{%- if cookiecutter.use_storage == "yes" %}
+  miniodata:
+{%- endif %}

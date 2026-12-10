@@ -26,7 +26,7 @@
 
 - **01-project-definition**: 01 problem-and-scope · 02 workflows · 03 success-criteria · 04 kpi-definitions · 05 decision-log
 - **02-planning**: 00-index (backlog) · tasks/{TEMPLATE,current,done} · features/{TEMPLATE,current,done,planned} · devlog/ · weekly-updates/ · tracking/
-- **03-technical/01-project-organization**: 01 repo-layout · 02 connectors · 03 env-vars · 04 mail-and-sign-in
+- **03-technical/01-project-organization**: 01 repo-layout · 02 connectors · 03 env-vars · 04 mail-and-sign-in{% if cookiecutter.use_firmagob == "yes" %} · 05 firmagob{% endif %}
 - **03-technical/02-solution-definition**: 01 overview (sequence diagrams) · 02 algorithms
 - **03-technical/03-data-definition**: 01 schema · 02 validation-rules · 03 data-licensing
 - **03-technical/04-architecture-definition**: 01 cloud-stack · 02 connections · 03 observability · diagrams/

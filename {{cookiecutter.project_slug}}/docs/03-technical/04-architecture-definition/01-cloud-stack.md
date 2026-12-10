@@ -7,7 +7,7 @@ Read this when: touching infra, or deciding where a new capability runs.
 | Piece | Choice | Notes |
 |---|---|---|
 | Compute | Cloud Run v2 (`terraform/backend`, `terraform/frontend`) | scale-to-zero; `cpu_idle=true`, `startup_cpu_boost=true` |
-| Storage | GCS (`APP_STORAGE_BACKEND=gcs`) | local FS twin for dev/offline |
+| Storage | GCS through its S3 API (HMAC keys; `APP_STORAGE_*`) | MinIO in compose, in-memory twin in tests: [connectors](../01-project-organization/02-connectors.md) |
 | DB | <!-- FILL: Cloud SQL / VM postgres --> | compose `db` locally |
 | Network | <!-- FILL: default / VPC connector if private DB --> | |
 

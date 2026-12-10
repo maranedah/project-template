@@ -15,6 +15,16 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 FROM python:3.12-slim@sha256:229a2c5bfa27522db7815ea81f9bed70af17ccb9de9fc7ad142b1877b5830d36
 WORKDIR /srv
 COPY --from=builder /venv /venv
+{%- if cookiecutter.use_storage == "yes" %}
+# pg_dump for `python -m app.backup`: PGDG client of the SAME major version as the compose `db`
+# image (postgres:16) — a dump made by a newer pg_dump does not restore on an older server.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
+    && curl -fsSL -o /usr/share/keyrings/pgdg.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+    && echo "deb [signed-by=/usr/share/keyrings/pgdg.asc] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo $VERSION_CODENAME)-pgdg main" \
+        > /etc/apt/sources.list.d/pgdg.list \
+    && apt-get update && apt-get install -y --no-install-recommends postgresql-client-16 \
+    && rm -rf /var/lib/apt/lists/*
+{%- endif %}
 ENV PATH="/venv/bin:$PATH"
 
 COPY pyproject.toml logging.yaml ./
