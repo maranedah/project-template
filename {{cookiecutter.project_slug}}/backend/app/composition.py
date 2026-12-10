@@ -110,7 +110,7 @@ def build_file_service(settings: Settings) -> FileService:
 
 def build_backup_service(settings: Settings) -> BackupService:
     return BackupService(
-        PgDumpDumper(settings.database_sync_url),
+        PgDumpDumper(settings.database_url),
         build_file_storage(settings),
         prefix=settings.backup_prefix,
     )

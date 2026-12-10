@@ -42,7 +42,9 @@ def check(settings: Settings, report: Report, args: argparse.Namespace) -> None:
         access_key=settings.storage_access_key or None,
         secret_key=settings.storage_secret_key or None,
         region=settings.storage_region,
-        public_endpoint=settings.storage_public_endpoint or None,
+        # No public endpoint: this check must reach the URL from where it runs (a container
+        # cannot open the host-side address browsers use).
+        public_endpoint=None,
     )
     key = f"verify/{uuid.uuid4().hex}.txt"
     payload = f"probe {uuid.uuid4().hex}".encode()
