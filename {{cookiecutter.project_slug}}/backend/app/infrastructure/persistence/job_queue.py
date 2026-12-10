@@ -12,7 +12,8 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
-from app.domain.models import Job
+from app.domain.models import Job, JobStatus
+from app.domain.states import InvalidTransitionError
 
 _CLAIM_SQL = text(
     """
@@ -40,7 +41,9 @@ class PostgresJobQueue:
                 ),
                 {"kind": kind, "payload": payload},
             ).scalar_one()
-        return Job(id=job_id, kind=kind, payload=payload, status="queued", attempts=0, lease_until=None)
+        return Job(
+            id=job_id, kind=kind, payload=payload, status=JobStatus.QUEUED, attempts=0, lease_until=None
+        )
 
     def claim(self) -> Job | None:
         with self._engine.begin() as conn:
@@ -59,34 +62,42 @@ class PostgresJobQueue:
             id=claimed.id,
             kind=claimed.kind,
             payload=claimed.payload,
-            status=claimed.status,
+            status=JobStatus(claimed.status),
             attempts=claimed.attempts,
             lease_until=claimed.lease_until,
         )
 
     def complete(self, job_id: int) -> None:
         with self._engine.begin() as conn:
-            conn.execute(
-                text("UPDATE jobs SET status = 'done', lease_until = NULL WHERE id = :id"),
+            done = conn.execute(
+                text(
+                    "UPDATE jobs SET status = 'done', lease_until = NULL"
+                    " WHERE id = :id AND status = 'leased' RETURNING id"
+                ),
                 {"id": job_id},
-            )
+            ).first()
+        if done is None:
+            raise InvalidTransitionError(f"job {job_id} is not leased: cannot complete")
 
     def fail(self, job_id: int) -> None:
         """Re-queue for retry, or mark failed once max attempts is reached."""
         with self._engine.begin() as conn:
-            conn.execute(
+            done = conn.execute(
                 text(
                     "UPDATE jobs SET"
                     " status = CASE WHEN attempts >= :max THEN 'failed' ELSE 'queued' END,"
                     " lease_until = NULL"
-                    " WHERE id = :id"
+                    " WHERE id = :id AND status = 'leased' RETURNING id"
                 ),
                 {"id": job_id, "max": self._max_attempts},
-            )
+            ).first()
+        if done is None:
+            raise InvalidTransitionError(f"job {job_id} is not leased: cannot fail")
 
 
 class InMemoryJobQueue:
-    """Test/offline twin. Single-process only — no real locking needed."""
+    """Test/offline twin. Single-process only; moves go through the same guarded
+    transitions (`Job.lease/complete/fail`) as the table in `app.domain.models`."""
 
     def __init__(self, lease_seconds: int = 300, max_attempts: int = 3) -> None:
         self._jobs: dict[int, Job] = {}
@@ -95,7 +106,14 @@ class InMemoryJobQueue:
         self._max_attempts = max_attempts
 
     def enqueue(self, kind: str, payload: str) -> Job:
-        job = Job(id=self._next_id, kind=kind, payload=payload, status="queued", attempts=0, lease_until=None)
+        job = Job(
+            id=self._next_id,
+            kind=kind,
+            payload=payload,
+            status=JobStatus.QUEUED,
+            attempts=0,
+            lease_until=None,
+        )
         self._jobs[self._next_id] = job
         self._next_id += 1
         return job
@@ -103,29 +121,19 @@ class InMemoryJobQueue:
     def claim(self) -> Job | None:
         now = datetime.now(UTC)
         for job in sorted(self._jobs.values(), key=lambda j: j.id or 0):
-            expired = job.status == "leased" and job.lease_until is not None and job.lease_until < now
-            if job.status == "queued" or expired:
-                claimed = Job(
-                    id=job.id,
-                    kind=job.kind,
-                    payload=job.payload,
-                    status="leased",
-                    attempts=job.attempts + 1,
-                    lease_until=now + timedelta(seconds=self._lease_seconds),
-                )
-                self._jobs[job.id] = claimed  # type: ignore[index]
+            expired = (
+                job.status == JobStatus.LEASED
+                and job.lease_until is not None
+                and job.lease_until < now
+            )
+            if job.status == JobStatus.QUEUED or expired:
+                claimed, _ = job.lease(now + timedelta(seconds=self._lease_seconds))
+                self._jobs[claimed.id] = claimed  # type: ignore[index]
                 return claimed
         return None
 
     def complete(self, job_id: int) -> None:
-        job = self._jobs[job_id]
-        self._jobs[job_id] = Job(
-            id=job.id, kind=job.kind, payload=job.payload, status="done", attempts=job.attempts, lease_until=None
-        )
+        self._jobs[job_id], _ = self._jobs[job_id].complete()
 
     def fail(self, job_id: int) -> None:
-        job = self._jobs[job_id]
-        status = "failed" if job.attempts >= self._max_attempts else "queued"
-        self._jobs[job_id] = Job(
-            id=job.id, kind=job.kind, payload=job.payload, status=status, attempts=job.attempts, lease_until=None
-        )
+        self._jobs[job_id], _ = self._jobs[job_id].fail(self._max_attempts)
