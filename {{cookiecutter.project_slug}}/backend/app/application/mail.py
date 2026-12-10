@@ -44,10 +44,13 @@ class MailService:
         for entry in self._outbox.claim(limit, self._lease_seconds):
             try:
                 self._mailer.send(entry.message)
-            except DomainError as exc:
+            except Exception as exc:  # noqa: BLE001 — any error must release the entry
+                # A non-domain error (bad address, bug) would otherwise leave the entry in
+                # `sending` until its lease expires; record it like any failed attempt.
+                code = exc.code if isinstance(exc, DomainError) else type(exc).__name__
                 is_last = entry.attempts >= self._max_attempts
-                self._outbox.mark_failed(entry.id, str(exc)[:500], exhausted=is_last)
-                log.warning("mail %s attempt %s failed: %s", entry.id, entry.attempts, exc.code)
+                self._outbox.mark_failed(entry.id, f"{code}: {exc}"[:500], exhausted=is_last)
+                log.warning("mail %s attempt %s failed: %s", entry.id, entry.attempts, code)
                 exhausted, failed = (exhausted + 1, failed) if is_last else (exhausted, failed + 1)
             else:
                 self._outbox.mark_sent(entry.id)

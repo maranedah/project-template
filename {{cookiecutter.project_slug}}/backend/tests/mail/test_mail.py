@@ -112,6 +112,21 @@ class FlushTests(unittest.TestCase):
         self.assertEqual((result.sent, result.failed), (1, 1))
         self.assertEqual([m.subject for m in self.mailer.sent], ["dos"])
 
+    def test_non_domain_error_releases_the_entry(self) -> None:
+        """A bug or bad address raising a plain exception must not leave the entry leased."""
+
+        class Broken(InMemoryMailer):
+            def send(self, message: MailMessage) -> None:
+                raise ValueError("bad address")
+
+        service = MailService(Broken(), self.outbox, max_attempts=3)
+        entry_id = service.enqueue(message())
+        self.assertEqual(service.flush().failed, 1)
+        entry = self.outbox.get(entry_id)
+        assert entry is not None
+        self.assertEqual(entry.status, OutboxStatus.FAILED)
+        self.assertIn("ValueError", entry.last_error or "")
+
     def test_manual_retry_of_exhausted(self) -> None:
         entry_id = self.service.enqueue(message())
         self.mailer.fail_next = 3
