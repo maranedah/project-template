@@ -49,6 +49,16 @@ def _is_address(value: str) -> bool:
     return bool(value) and "@" in value and not any(c in value for c in "\r\n, <>")
 
 
+REDACTED_BODY = "[contenido omitido: el mensaje contenía un enlace de un solo uso]"
+
+
+def redact_message(message: MailMessage) -> MailMessage:
+    """Same envelope and subject, body and attachments replaced by a placeholder."""
+    return MailMessage(
+        to=message.to, subject=message.subject, text=REDACTED_BODY, cc=message.cc, headers=message.headers
+    )
+
+
 class Mailer(Protocol):
     def send(self, message: MailMessage) -> None:
         """Deliver (hand to the relay/API) or raise `ConnectorError`."""
@@ -72,10 +82,13 @@ class OutboxEntry:
     last_error: str | None = None
     created_at: datetime | None = None
     sent_at: datetime | None = None
+    sensitive: bool = False  # body is replaced by a placeholder once the mail is SENT
 
 
 class MailOutbox(Protocol):
-    def add(self, message: MailMessage) -> OutboxEntry: ...
+    def add(self, message: MailMessage, *, sensitive: bool = False) -> OutboxEntry:
+        """`sensitive`: the body holds a secret (a one-time link); `mark_sent` redacts it."""
+        ...
 
     def claim(self, limit: int, lease_seconds: int) -> list[OutboxEntry]:
         """Atomically take up to `limit` entries that are PENDING/FAILED (or SENDING with

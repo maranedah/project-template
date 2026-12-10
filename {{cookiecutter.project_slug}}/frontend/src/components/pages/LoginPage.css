@@ -1,0 +1,10 @@
+.login { max-width: 360px; margin: 10vh auto; padding: 1.5rem; background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; }
+.login h1 { font-size: 1.3rem; margin-top: 0; }
+.login-form { display: flex; flex-direction: column; gap: .5rem; }
+.login-form label { font-weight: 600; font-size: .9rem; }
+.login-form .input { flex: none; }
+.login a.btn { display: block; text-align: center; text-decoration: none; margin-top: .5rem; }
+.login .providers { display: flex; flex-direction: column; gap: .4rem; margin-top: 1rem; }
+.login .notice { padding: .5rem .7rem; border-radius: 6px; background: #eff6ff; color: #1e40af; }
+.link { background: none; border: none; color: #2563eb; cursor: pointer; padding: 0; text-align: left; font-size: .9rem; }
+.user-menu { display: flex; justify-content: flex-end; align-items: center; gap: .7rem; padding: .5rem 1rem; }

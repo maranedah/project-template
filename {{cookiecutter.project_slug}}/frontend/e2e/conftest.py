@@ -15,6 +15,11 @@ from selenium.webdriver.chrome.options import Options
 
 BASE_URL = os.environ.get("E2E_BASE_URL", "http://localhost:{{ cookiecutter.frontend_port }}")
 HEADLESS = os.environ.get("E2E_HEADLESS", "1") != "0"
+{%- if cookiecutter.auth == "password" %}
+# An administrator created with `make create-admin` (the item pages need a session).
+ADMIN_EMAIL = os.environ.get("E2E_ADMIN_EMAIL", "admin@example.com")
+ADMIN_PASSWORD = os.environ.get("E2E_ADMIN_PASSWORD", "change-me-please-1")
+{%- endif %}
 
 
 def build_driver() -> webdriver.Chrome:

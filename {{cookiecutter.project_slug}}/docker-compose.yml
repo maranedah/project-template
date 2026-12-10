@@ -60,6 +60,27 @@ services:
       APP_GRAPH_SENDER: ${APP_GRAPH_SENDER:-}
 {%- endif %}
       # ── end mail env ──
+{%- if cookiecutter.auth == "password" %}
+      # ── auth env ──
+      APP_SESSION_TTL_MINUTES: ${APP_SESSION_TTL_MINUTES:-480}
+      APP_SESSION_COOKIE_SECURE: ${APP_SESSION_COOKIE_SECURE:-false}
+      APP_LOGIN_MAX_ATTEMPTS: ${APP_LOGIN_MAX_ATTEMPTS:-5}
+      APP_LOGIN_LOCK_MINUTES: ${APP_LOGIN_LOCK_MINUTES:-15}
+      APP_AUTH_STATE_SECRET: ${APP_AUTH_STATE_SECRET:-}
+{%- if cookiecutter.use_entra == "yes" %}
+      APP_ENTRA_TENANT_ID: ${APP_ENTRA_TENANT_ID:-}
+      APP_ENTRA_CLIENT_ID: ${APP_ENTRA_CLIENT_ID:-}
+      APP_ENTRA_CLIENT_SECRET: ${APP_ENTRA_CLIENT_SECRET:-}
+      APP_ENTRA_AUTHORITY: ${APP_ENTRA_AUTHORITY:-}
+{%- endif %}
+{%- if cookiecutter.use_claveunica == "yes" %}
+      APP_CLAVEUNICA_CLIENT_ID: ${APP_CLAVEUNICA_CLIENT_ID:-}
+      APP_CLAVEUNICA_CLIENT_SECRET: ${APP_CLAVEUNICA_CLIENT_SECRET:-}
+      APP_CLAVEUNICA_ISSUER: ${APP_CLAVEUNICA_ISSUER:-https://accounts.claveunica.gob.cl}
+      APP_CLAVEUNICA_PUBLIC_ISSUER: ${APP_CLAVEUNICA_PUBLIC_ISSUER:-}
+{%- endif %}
+      # ── end auth env ──
+{%- endif %}
 {%- endif %}
 {%- if cookiecutter.use_storage == "yes" %}
       # ── storage ──
@@ -169,6 +190,18 @@ services:
 {%- endif %}
 {%- if cookiecutter.auth == "password" %}
   # ── auth ──
+{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" %}
+  # Fake Entra ID + ClaveÚnica (fakes/fake-oidc). The browser reaches it on APP_OIDC_FAKE_PORT,
+  # the backend on http://fake-oidc:9100. Providers stay off until their client id is set.
+  fake-oidc:
+    build: ./fakes/fake-oidc
+    environment:
+      FAKE_OIDC_INTERNAL_URL: http://fake-oidc:9100
+      FAKE_OIDC_PUBLIC_URL: http://localhost:${APP_OIDC_FAKE_PORT:-{{ cookiecutter.oidc_fake_port }}}
+      FAKE_OIDC_TENANT_ID: fake-tenant
+    ports:
+      - "${APP_OIDC_FAKE_PORT:-{{ cookiecutter.oidc_fake_port }}}:9100"
+{%- endif %}
   # ── end auth ──
 {%- endif %}
 {%- if cookiecutter.use_storage == "yes" %}

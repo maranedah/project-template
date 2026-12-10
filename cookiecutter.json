@@ -17,6 +17,7 @@
   "use_claveunica": ["no", "yes"],
   "use_storage": ["yes", "no"],
   "use_firmagob": ["no", "yes"],
+  "oidc_fake_port": "9100",
   "storage_port": "9200",
   "signature_port": "9300",
   "__prompts__": {
@@ -35,6 +36,7 @@
     "use_claveunica": "ClaveÚnica sign-in (OIDC)? Needs auth=password",
     "use_storage": "File storage (S3 API: MinIO locally, GCS in the cloud)?",
     "use_firmagob": "FirmaGob advanced signature (with local simulator)?",
+    "oidc_fake_port": "Host port for the fake OIDC identity provider (Entra / ClaveÚnica)",
     "storage_port": "Host port for the local MinIO S3 API (console on the next port; base 9200, +10 per project)",
     "signature_port": "Host port for the local FirmaGob simulator (base 9300, +10 per project)"
   },
@@ -47,6 +49,7 @@
     "frontend/src/components/*",
     "frontend/src/pages/*",
     "frontend/src/lib/*",
+    "fakes/fake-oidc/*",
     "fakes/fake-firmagob/*"
   ]
 }

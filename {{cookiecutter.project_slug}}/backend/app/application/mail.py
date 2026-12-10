@@ -33,9 +33,10 @@ class MailService:
         self._max_attempts = max_attempts
         self._lease_seconds = lease_seconds
 
-    def enqueue(self, message: MailMessage) -> int:
-        """Store the message for the next `flush`; returns the outbox id."""
-        return self._outbox.add(message).id
+    def enqueue(self, message: MailMessage, *, sensitive: bool = False) -> int:
+        """Store the message for the next `flush`; returns the outbox id. `sensitive=True`
+        (one-time links, codes): the body is replaced by a placeholder once it is sent."""
+        return self._outbox.add(message, sensitive=sensitive).id
 
     def flush(self, limit: int = 50) -> FlushResult:
         """Send what is waiting. One bad message never stops the rest."""

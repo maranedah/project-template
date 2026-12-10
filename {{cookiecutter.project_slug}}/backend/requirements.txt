@@ -18,6 +18,11 @@ tenacity==9.1.2
 {%- endif %}
 {%- if cookiecutter.auth == "password" %}
 # ── auth ──
+argon2-cffi==25.1.0
+{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" %}
+python-jose[cryptography]==3.5.0
+cryptography==51.0.1
+{%- endif %}
 # ── end auth ──
 {%- endif %}
 {%- if cookiecutter.use_storage == "yes" %}

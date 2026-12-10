@@ -11,5 +11,9 @@
   "smtp-entra": {
     "use_worker": "no", "mail": "smtp", "auth": "password", "use_storage": "no",
     "use_entra": "yes", "use_claveunica": "no", "use_firmagob": "no"
+  },
+  "cu-nomail": {
+    "use_worker": "no", "mail": "none", "auth": "password", "use_storage": "no",
+    "use_entra": "no", "use_claveunica": "yes", "use_firmagob": "no"
   }
 }

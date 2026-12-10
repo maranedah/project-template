@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from sqlalchemy import text
 from sqlalchemy.engine import Engine, Row
 
-from app.domain.mail import Attachment, MailMessage, OutboxEntry, OutboxStatus
+from app.domain.mail import Attachment, MailMessage, OutboxEntry, OutboxStatus, redact_message
 
 _CLAIM_SQL = text(
     """
@@ -24,10 +24,10 @@ _CLAIM_SQL = text(
         WHERE status IN ('pending', 'failed') OR (status = 'sending' AND lease_until < now())
         ORDER BY id FOR UPDATE SKIP LOCKED LIMIT :limit
     )
-    RETURNING id, payload, status, attempts, last_error, created_at, sent_at
+    RETURNING id, payload, status, attempts, last_error, created_at, sent_at, sensitive
     """
 )
-_COLUMNS = "id, payload, status, attempts, last_error, created_at, sent_at"
+_COLUMNS = "id, payload, status, attempts, last_error, created_at, sent_at, sensitive"
 
 
 def encode_message(message: MailMessage) -> str:
@@ -71,6 +71,7 @@ def _entry(row: Row) -> OutboxEntry:
         last_error=row.last_error,
         created_at=row.created_at,
         sent_at=row.sent_at,
+        sensitive=row.sensitive,
     )
 
 
@@ -78,14 +79,15 @@ class SqlMailOutbox:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
 
-    def add(self, message: MailMessage) -> OutboxEntry:
+    def add(self, message: MailMessage, *, sensitive: bool = False) -> OutboxEntry:
         with self._engine.begin() as conn:
             row = conn.execute(
                 text(
-                    "INSERT INTO mail_outbox (to_addrs, subject, payload) VALUES (:to, :s, :p)"
-                    f" RETURNING {_COLUMNS}"
+                    "INSERT INTO mail_outbox (to_addrs, subject, payload, sensitive)"
+                    f" VALUES (:to, :s, :p, :x) RETURNING {_COLUMNS}"
                 ),
-                {"to": ", ".join(message.to), "s": message.subject, "p": encode_message(message)},
+                {"to": ", ".join(message.to), "s": message.subject, "p": encode_message(message),
+                 "x": sensitive},
             ).one()
         return _entry(row)
 
@@ -95,9 +97,23 @@ class SqlMailOutbox:
         return [_entry(r) for r in sorted(rows, key=lambda r: r.id)]
 
     def mark_sent(self, entry_id: int) -> None:
-        self._update(
-            "status = 'sent', sent_at = now(), last_error = NULL, lease_until = NULL", entry_id
-        )
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                text("SELECT payload, sensitive FROM mail_outbox WHERE id = :id FOR UPDATE"),
+                {"id": entry_id},
+            ).first()
+            redacted = (
+                encode_message(redact_message(decode_message(row.payload)))
+                if row and row.sensitive
+                else None
+            )
+            conn.execute(
+                text(
+                    "UPDATE mail_outbox SET status = 'sent', sent_at = now(), last_error = NULL,"
+                    " lease_until = NULL, payload = COALESCE(:redacted, payload) WHERE id = :id"
+                ),
+                {"id": entry_id, "redacted": redacted},
+            )
 
     def mark_failed(self, entry_id: int, error: str, *, exhausted: bool) -> None:
         state = "exhausted" if exhausted else "failed"
@@ -126,8 +142,8 @@ class InMemoryMailOutbox:
         self._entries: dict[int, OutboxEntry] = {}
         self._ids = itertools.count(1)
 
-    def add(self, message: MailMessage) -> OutboxEntry:
-        entry = OutboxEntry(next(self._ids), message, created_at=datetime.now(UTC))
+    def add(self, message: MailMessage, *, sensitive: bool = False) -> OutboxEntry:
+        entry = OutboxEntry(next(self._ids), message, created_at=datetime.now(UTC), sensitive=sensitive)
         self._entries[entry.id] = entry
         return entry
 
@@ -144,6 +160,8 @@ class InMemoryMailOutbox:
     def mark_sent(self, entry_id: int) -> None:
         entry = self._entries[entry_id]
         entry.status, entry.last_error, entry.sent_at = OutboxStatus.SENT, None, datetime.now(UTC)
+        if entry.sensitive:
+            entry.message = redact_message(entry.message)
 
     def mark_failed(self, entry_id: int, error: str, *, exhausted: bool) -> None:
         entry = self._entries[entry_id]

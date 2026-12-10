@@ -26,6 +26,10 @@ testpaths = ["tests"]
 line-length = 100
 target-version = "py312"
 
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI dependencies are declared as parameter defaults.
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "app.infrastructure.auth.deps.require_permission"]
+
 [tool.importlinter]
 root_package = "app"
 include_external_packages = true

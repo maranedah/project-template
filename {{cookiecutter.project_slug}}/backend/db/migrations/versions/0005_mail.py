@@ -22,6 +22,8 @@ def upgrade() -> None:
         sa.Column("lease_until", sa.DateTime(timezone=True), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
         sa.Column("sent_at", sa.DateTime(timezone=True), nullable=True),
+        # sensitive: the body holds a one-time link; it is replaced by a placeholder once sent.
+        sa.Column("sensitive", sa.Boolean, nullable=False, server_default=sa.false()),
     )
     op.create_index("ix_mail_outbox_status_id", "mail_outbox", ["status", "id"])
 

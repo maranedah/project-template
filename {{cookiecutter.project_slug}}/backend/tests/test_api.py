@@ -1,18 +1,27 @@
 """API tests: TestClient over the app factory with the in-memory twin injected."""
 
 import unittest
-
+{% if cookiecutter.auth == "password" %}
+from tests.auth.support import build_app, sign_in_as_admin
+{%- else %}
 from fastapi.testclient import TestClient
 
 from app.application.item_service import ItemService
 from app.infrastructure.api.app import create_app
 from app.infrastructure.persistence.repositories import InMemoryItemRepository
+{%- endif %}
 
 
 class ApiTests(unittest.TestCase):
     def setUp(self) -> None:
+{%- if cookiecutter.auth == "password" %}
+        # Item routes need a session: sign in as an administrator (tests/auth/support.py).
+        self.client, harness = build_app()
+        sign_in_as_admin(self.client, harness)
+{%- else %}
         app = create_app(ItemService(InMemoryItemRepository()))
         self.client = TestClient(app)
+{%- endif %}
 
     def test_health(self) -> None:
         response = self.client.get("/health")

@@ -51,6 +51,45 @@ from app.infrastructure.signature.firmagob import FirmaGobSigner
 # isort: on
 {%- endif %}
 
+# isort: split
+{% if cookiecutter.auth == "password" -%}
+{% if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" -%}
+import secrets
+
+{% endif -%}
+from app.application.auth import AuthDeps, AuthPolicy, AuthService
+{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" %}
+from app.application.auth_oidc import OidcSignIn
+from app.domain.auth import OidcProvider
+{%- endif %}
+{%- if cookiecutter.use_claveunica == "yes" %}
+from app.infrastructure.auth.claveunica import ClaveUnicaProvider
+{%- endif %}
+from app.infrastructure.auth.deps import install as install_auth
+{%- if cookiecutter.use_entra == "yes" %}
+from app.infrastructure.auth.entra import EntraProvider
+{%- endif %}
+{%- if cookiecutter.mail != "none" %}
+from app.infrastructure.auth.mail_notifier import MailPasswordResetNotifier
+{%- endif %}
+{%- if cookiecutter.mail == "none" %}
+from app.infrastructure.auth.notifier import ReturnLinkPasswordResetNotifier
+{%- endif %}
+from app.infrastructure.auth.passwords import Argon2PasswordHasher
+from app.infrastructure.auth.routes import build_auth_router
+from app.infrastructure.auth.routes_admin import build_admin_router
+{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" %}
+from app.infrastructure.auth.routes_oidc import build_oidc_router
+{%- endif %}
+from app.infrastructure.auth.sql import (
+    SqlRoleRepository,
+    SqlSessionRepository,
+    SqlSetPasswordTokenRepository,
+    SqlSignInEventRepository,
+    SqlUserRepository,
+)
+
+{% endif -%}
 # ── end imports ──
 
 
@@ -128,6 +167,75 @@ def build_mail_service(settings: Settings, engine: Engine, mailer: Mailer | None
     """Outbox + mailer. Features call `.enqueue(message)`; a periodic task calls `.flush()`."""
     return MailService(mailer or build_mailer(settings), SqlMailOutbox(engine))
 {%- endif %}
+{%- if cookiecutter.auth == "password" %}
+
+
+def build_auth_service(
+    settings: Settings,
+    engine: Engine,
+    clock: Clock,
+    audit: AuditService,
+{%- if cookiecutter.mail != "none" %}
+    mail: MailService,
+{%- endif %}
+) -> AuthService:
+    """Sign-in service on the SQL repositories. Set-password links (reset, invite) go by mail
+    when a mail layer exists; otherwise the link is handed back to the inviting administrator."""
+    users = SqlUserRepository(engine)
+{%- if cookiecutter.mail != "none" %}
+    notifier = MailPasswordResetNotifier(users, mail, app_name="{{ cookiecutter.project_name }}")
+{%- else %}
+    notifier = ReturnLinkPasswordResetNotifier(log_link=settings.env == "local")
+{%- endif %}
+    service = AuthService(
+        AuthDeps(
+            users=users,
+            roles=SqlRoleRepository(engine),
+            sessions=SqlSessionRepository(engine),
+            set_passwords=SqlSetPasswordTokenRepository(engine),
+            events=SqlSignInEventRepository(engine),
+            hasher=Argon2PasswordHasher(),
+            notifier=notifier,
+        ),
+        clock,
+        audit,
+        AuthPolicy(
+            session_ttl=timedelta(minutes=settings.session_ttl_minutes),
+            max_attempts=settings.login_max_attempts,
+            lock_for=timedelta(minutes=settings.login_lock_minutes),
+            public_base_url=settings.public_base_url,
+        ),
+    )
+    notifier.attach(service.issue_set_password_link)
+    return service
+{%- endif %}
+{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" %}
+
+
+def build_oidc(settings: Settings, auth: AuthService, engine: Engine) -> OidcSignIn:
+    """Only providers whose client id is set are enabled."""
+    providers: dict[str, OidcProvider] = {}
+{%- if cookiecutter.use_entra == "yes" %}
+    if settings.entra_client_id:
+        providers["entra"] = EntraProvider(
+            authority=settings.entra_authority_url,
+            client_id=settings.entra_client_id,
+            client_secret=settings.entra_client_secret,
+            tenant_id=settings.entra_tenant_id,
+        )
+{%- endif %}
+{%- if cookiecutter.use_claveunica == "yes" %}
+    if settings.claveunica_client_id:
+        providers["claveunica"] = ClaveUnicaProvider(
+            base_url=settings.claveunica_issuer,
+            public_base_url=settings.claveunica_public_issuer,
+            client_id=settings.claveunica_client_id,
+            client_secret=settings.claveunica_client_secret,
+            verify_id_token=settings.claveunica_verify_id_token,
+        )
+{%- endif %}
+    return OidcSignIn(auth, SqlUserRepository(engine), providers)
+{%- endif %}
 # ── end builders ──
 
 
@@ -157,6 +265,25 @@ def build_api() -> FastAPI:
 {%- endif %}
 {%- if cookiecutter.auth == "password" %}
     # ── auth ──
+    auth = build_auth_service(settings, engine, clock, audit{% if cookiecutter.mail != "none" %}, mail{% endif %})
+    runner.registry.register("prune_auth", Cadence.DAILY, lambda: auth.prune_expired())
+    routers.append(
+        build_auth_router(
+            cookie_secure=settings.session_cookie_secure, public_base_url=settings.public_base_url
+        )
+    )
+    routers.append(build_admin_router())
+{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" %}
+    oidc = build_oidc(settings, auth, engine)
+    routers.append(
+        build_oidc_router(
+            oidc,
+            cookie_secure=settings.session_cookie_secure,
+            public_base_url=settings.public_base_url,
+            state_secret=settings.auth_state_secret or secrets.token_urlsafe(32),
+        )
+    )
+{%- endif %}
     # ── end auth ──
 {%- endif %}
 {%- if cookiecutter.use_storage == "yes" %}
@@ -178,4 +305,14 @@ def build_api() -> FastAPI:
     # signs; each request lands in the audit log as signature.sign / signature.fail.
     # ── end signature ──
 {%- endif %}
-    return create_app(build_item_service(engine, audit), routers=routers, lifespan=scheduler.lifespan)
+    app = create_app(
+        build_item_service(engine, audit), routers=routers, lifespan=scheduler.lifespan
+    )
+{%- if cookiecutter.auth == "password" %}
+{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" %}
+    install_auth(app, auth, oidc)
+{%- else %}
+    install_auth(app, auth)
+{%- endif %}
+{%- endif %}
+    return app

@@ -75,6 +75,17 @@ class FlushTests(unittest.TestCase):
         self.assertEqual(self.outbox.get(entry_id).status, OutboxStatus.SENT)  # type: ignore[union-attr]
         self.assertEqual(self.service.flush().sent, 0)  # nothing is sent twice
 
+    def test_sensitive_body_is_redacted_only_once_sent(self) -> None:
+        secret = MailMessage(to=("a@example.com",), subject="Enlace", text="https://app/?reset_token=SECRET")
+        entry_id = self.service.enqueue(secret, sensitive=True)
+        stored = self.outbox.get(entry_id)
+        assert stored is not None
+        self.assertIn("SECRET", stored.message.text)  # still readable while it waits
+        self.service.flush()
+        self.assertEqual(self.mailer.sent[0].text, secret.text)  # the recipient got the real body
+        self.assertNotIn("SECRET", stored.message.text)
+        self.assertEqual(stored.message.subject, "Enlace")
+
     def test_failure_is_retried_then_exhausted(self) -> None:
         entry_id = self.service.enqueue(message())
         self.mailer.fail_next = 10
