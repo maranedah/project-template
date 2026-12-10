@@ -13,7 +13,16 @@ import getpass
 import os
 import sys
 
-from app.composition import build_auth_service, build_engine
+from app.composition import (
+    build_audit_service,
+    build_auth_service,
+    build_clock,
+    build_engine,
+{%- if cookiecutter.mail != "none" %}
+    build_mail_service,
+{%- endif %}
+)
+from app.domain.audit import Actor
 from app.domain.errors import DomainError
 from app.domain.models import ValidationError
 from app.settings import load_settings
@@ -30,9 +39,16 @@ def main(argv: list[str] | None = None) -> int:
 
     password = args.password or getpass.getpass("Password: ")
     settings = load_settings()
-    service = build_auth_service(settings, build_engine(settings))
+    engine = build_engine(settings)
+    clock = build_clock(settings)
+    service = build_auth_service(
+        settings, engine, clock, build_audit_service(engine, clock)
+{%- if cookiecutter.mail != "none" %}
+        , build_mail_service(settings, engine)
+{%- endif %}
+    )
     try:
-        user = service.create_admin(args.email, args.name, password)
+        user = service.create_admin(args.email, args.name, password, Actor(None, "cli:create-admin"))
     except (ValidationError, DomainError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

@@ -63,13 +63,47 @@ Graph in the cloud (`E2E_MAIL_READER=graph`, `E2E_MAIL_MAILBOX`). Both readers f
 pagination and delete what they consume. **Use the tenant's `*.onmicrosoft.com` address:** a
 mailbox on a domain outside the tenant gives `ErrorInvalidUser`.
 
-## Real Entra sign-in in e2e
+{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" %}
+## External sign-in (OIDC)
 
-A dedicated test account (`*.onmicrosoft.com`, an app user with `entra_id` auth) with
-**security-defaults MFA**. Its authenticator is registered by the script on first run:
-open the sign-in page, choose "different authenticator app", read the displayed secret
-key, store it in a mode-600 git-ignored file, and answer later prompts with a TOTP computed
-with the stdlib only (`hmac` + `base64.b32decode` + SHA-1 over `time // 30`; see
-`probar_ingreso_entra.py`). Handle the interrupts that may follow (skip MFA registration,
-"stay signed in?"). The app's `/…/callback` URL must be a registered redirect URI; `http`
-only for `localhost`.
+Rules and the model: [../08-security/02-access.md](../08-security/02-access.md). Code:
+`app/infrastructure/auth/` (`oidc.py` shared, `entra.py`, `claveunica.py`, `routes_oidc.py`).
+Routes: `GET /api/auth/{provider}/start` and `/callback` (`provider` = `entra` | `claveunica`).
+The redirect URI to register is `<APP_PUBLIC_BASE_URL>/api/auth/<provider>/callback`; it is
+served through the frontend's `/api` proxy, so the session cookie is first-party.
+
+**Local fake IdP.** Compose service `fake-oidc` (`fakes/fake-oidc/`, browser port
+`APP_OIDC_FAKE_PORT`) emulates both providers with real discovery, JWKS and RS256 id_tokens,
+so the backend runs the production verification path. Uncomment the `fake:` lines of
+[.env.example](../../../.env.example) and restart the backend. The fake's screens say they are
+simulated and accept any password; its issuer is the in-network URL while the browser is sent
+to `localhost:<port>` (`APP_CLAVEUNICA_PUBLIC_ISSUER`, or the discovery document for Entra).
+`frontend/e2e/test_oidc.py` signs in through it and skips when the provider is off.
+`make verify-integrations` runs `app/infrastructure/auth/check.py` (client config, discovery).
+{%- if cookiecutter.use_entra == "yes" %}
+
+**Entra ID.** App registration with the redirect URI above, a client secret, and
+`APP_ENTRA_TENANT_ID` (the `tid` claim must match; with a `common`/`organizations` authority
+it is mandatory). The e-mail comes from the first of `email`, `preferred_username`, `upn`; if
+UPNs are not real addresses add the optional `email` claim in Token configuration. The
+account must exist with method `entra`.
+
+**Real Entra sign-in in e2e.** A dedicated test account (`*.onmicrosoft.com`, an app user with
+method `entra`) with **security-defaults MFA**. Register its authenticator on the first run:
+open the sign-in page, choose "different authenticator app", read the displayed secret key,
+store it in a mode-600 git-ignored file, and answer later prompts with a TOTP computed with
+the stdlib only (`hmac` + `base64.b32decode` + SHA-1 over `time // 30`). Handle the
+interrupts that may follow (skip MFA registration, "stay signed in?"). Only `localhost` may
+use `http` in a redirect URI.
+{%- endif %}
+{%- if cookiecutter.use_claveunica == "yes" %}
+
+**ClaveÚnica.** Contract and credentials: [../../../.claude/skills/bases-tecnicas-build/references/integrations-chile.md](../../../.claude/skills/bases-tecnicas-build/references/integrations-chile.md).
+In this app: the account is keyed by **RUN** (method `claveunica`), never auto-created;
+`APP_CLAVEUNICA_ISSUER` is the server-side base, `..._PUBLIC_ISSUER` the browser one. The
+ClaveÚnica session lasts 60 s, so **logout is mandatory**: sign-out returns
+`logout_url` (the frontend navigates there) and every rejected or cancelled sign-in is
+redirected through it first. The text button is a stand-in: **replace it with the official
+button** (`ClaveUnicaButton.tsx`) before applying for certification.
+{%- endif %}
+{%- endif %}
