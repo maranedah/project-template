@@ -4,10 +4,18 @@ first, so a crash or a relay outage never loses it) and a periodic task calls `f
 from __future__ import annotations
 
 import logging
+from contextlib import nullcontext
 from dataclasses import dataclass
 
 from app.domain.errors import DomainError, NotFoundError
-from app.domain.mail import MAX_ATTEMPTS, RETRY_BACKOFF_SECONDS, Mailer, MailMessage, MailOutbox
+from app.domain.mail import (
+    MAX_ATTEMPTS,
+    RETRY_BACKOFF_SECONDS,
+    Mailer,
+    MailMessage,
+    MailOutbox,
+    OutboxEntry,
+)
 
 log = logging.getLogger(__name__)
 
@@ -40,8 +48,18 @@ class MailService:
 
     def flush(self, limit: int = 50) -> FlushResult:
         """Send what is waiting. One bad message never stops the rest."""
+        entries = self._outbox.claim(limit, self._lease_seconds)
+        if not entries:
+            return FlushResult()
+        # One connection for the whole batch when the mailer supports it (SMTP): a flush of
+        # 50 mails is 1 session, not 50 (relays throttle new connections; NAT ports too).
+        batch = getattr(self._mailer, "batch", None)
+        with batch() if callable(batch) else nullcontext():
+            return self._send_all(entries)
+
+    def _send_all(self, entries: list[OutboxEntry]) -> FlushResult:
         sent = failed = exhausted = 0
-        for entry in self._outbox.claim(limit, self._lease_seconds):
+        for entry in entries:
             try:
                 self._mailer.send(entry.message)
             except Exception as exc:  # noqa: BLE001 — any error must release the entry

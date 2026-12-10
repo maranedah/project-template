@@ -1,5 +1,6 @@
 """Mail domain, redirect, outbox flush and SMTP/MIME building. Offline."""
 
+import ssl
 import unittest
 from datetime import UTC, datetime, timedelta
 from unittest import mock
@@ -177,9 +178,11 @@ class SmtpTests(unittest.TestCase):
                 host="h", port=587, sender="n@example.com", user="u", password="p", starttls=True
             ).send(message())
         client = smtp.return_value
-        client.starttls.assert_called_once()
+        smtp.assert_called_once_with("h", 587, timeout=10.0)  # host at construction (3.12 STARTTLS)
+        self.assertIsInstance(client.starttls.call_args.kwargs["context"], ssl.SSLContext)
         client.login.assert_called_once_with("u", "p")
-        client.__enter__.return_value.send_message.assert_called_once()
+        client.send_message.assert_called_once()
+        client.quit.assert_called_once()
 
     def test_failure_becomes_connector_error(self) -> None:
         from app.domain.errors import ConnectorError

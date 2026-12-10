@@ -6,6 +6,8 @@ the message a test provoked (each test uses its own unique address)."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 
 from app.domain.mail import Mailer, MailMessage
@@ -21,6 +23,13 @@ def subject_marker(address: str) -> str:
 class RedirectMailer:
     def __init__(self, inner: Mailer, target: str) -> None:
         self._inner, self._target = inner, target
+
+    @contextmanager
+    def batch(self) -> Iterator[None]:
+        """Forward the inner mailer's session batching (SMTP), if it has one."""
+        inner_batch = getattr(self._inner, "batch", None)
+        with inner_batch() if callable(inner_batch) else nullcontext():
+            yield
 
     def send(self, message: MailMessage) -> None:
         original = ", ".join(message.to)

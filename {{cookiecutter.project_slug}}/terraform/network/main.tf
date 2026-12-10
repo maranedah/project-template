@@ -40,6 +40,14 @@ resource "google_compute_router_nat" "nat" {
   region                             = var.region
   nat_ip_allocate_option             = "AUTO_ONLY"
   source_subnetwork_ip_ranges_to_nat = "LIST_OF_SUBNETWORKS"
+  # Defaults (64 ports per VM to one destination ip:port, TIME_WAIT 120 s) ran out on
+  # TrazaCard under bursts to the SMTP relay and looked like random mail "drops".
+  # Dynamic allocation needs endpoint-independent mapping off.
+  enable_dynamic_port_allocation      = true
+  enable_endpoint_independent_mapping = false
+  min_ports_per_vm                    = 128
+  max_ports_per_vm                    = 1024
+  tcp_time_wait_timeout_sec           = 30
   subnetwork {
     name                    = google_compute_subnetwork.run.id
     source_ip_ranges_to_nat = ["ALL_IP_RANGES"]

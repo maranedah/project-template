@@ -13,6 +13,8 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     python -m venv /venv && /venv/bin/pip install -r requirements.txt
 
 FROM python:3.12-slim@sha256:229a2c5bfa27522db7815ea81f9bed70af17ccb9de9fc7ad142b1877b5830d36
+# The base ships ca-certificates: verified TLS to external services (SMTP STARTTLS, Graph,
+# OIDC, FirmaGob) depends on it. Keep it if you ever switch the base image.
 WORKDIR /srv
 COPY --from=builder /venv /venv
 {%- if cookiecutter.use_storage == "yes" %}

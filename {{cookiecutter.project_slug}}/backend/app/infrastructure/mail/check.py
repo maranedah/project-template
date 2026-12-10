@@ -6,7 +6,7 @@ from __future__ import annotations
 import argparse
 import smtplib
 
-from app.domain.errors import DomainError
+from app.domain.errors import ConnectorError, DomainError
 from app.domain.mail import MailMessage
 from app.infrastructure.connectors.report import Report
 from app.infrastructure.mail.factory import BACKENDS, build_mailer
@@ -59,8 +59,11 @@ def _check_smtp(settings: Settings, report: Report) -> bool:
     try:
         with mailer.connect() as client:
             client.noop()
+    except ConnectorError as exc:  # names the stage: connect, starttls or auth
+        report.line("FAIL", NAME, str(exc))
+        return False
     except (smtplib.SMTPException, OSError) as exc:
-        report.line("FAIL", NAME, f"SMTP {settings.smtp_host}:{settings.smtp_port}: {exc}")
+        report.line("FAIL", NAME, f"SMTP noop {settings.smtp_host}:{settings.smtp_port}: {exc}")
         return False
     report.line("OK", NAME, f"smtp {settings.smtp_host}:{settings.smtp_port}{mode}")
     return True
