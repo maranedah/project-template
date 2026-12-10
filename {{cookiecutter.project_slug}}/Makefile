@@ -49,6 +49,13 @@ down: ## Stop the stack
 verify-integrations: $(VENV) ## Check every configured external integration (no DB writes)
 	cd backend && .venv/bin/python -m app.verify_integrations
 
+{%- if cookiecutter.auth == "password" %}
+
+create-admin: ## First administrator: make create-admin ADMIN_EMAIL=you@example.com [ADMIN_PASSWORD=...] (stack up)
+	@test -n "$(ADMIN_EMAIL)" || { echo "usage: make create-admin ADMIN_EMAIL=you@example.com"; exit 2; }
+	docker compose exec $(if $(ADMIN_PASSWORD),-e ADMIN_PASSWORD=$(ADMIN_PASSWORD) -T,) backend python -m app.auth_cli create-admin --email "$(ADMIN_EMAIL)"
+{%- endif %}
+
 logs-errors: ## Tail the per-service error logs (timestamped, errors only)
 	tail -n 50 backend/var/log/*-errors.log
 
@@ -60,11 +67,22 @@ verify: lint test build ## Full check: lint, tests, images, live stack, API, e2e
 	@echo "waiting for backend on :$(APP_BACKEND_PORT)..."
 	@for i in $$(seq 1 45); do curl -fsS localhost:$(APP_BACKEND_PORT)/health >/dev/null 2>&1 && break; sleep 2; done
 	curl -fsS localhost:$(APP_BACKEND_PORT)/health
+{%- if cookiecutter.auth == "password" %}
+	@test "$$(curl -s -o /dev/null -w '%{http_code}' localhost:$(APP_BACKEND_PORT)/api/items)" = 401  # items need a session
+	$(MAKE) create-admin ADMIN_EMAIL=$(E2E_ADMIN_EMAIL) ADMIN_PASSWORD=$(E2E_ADMIN_PASSWORD)
+	curl -fsS -c .verify-cookies -X POST localhost:$(APP_BACKEND_PORT)/api/auth/login -H 'Content-Type: application/json' \
+		-d '{"email":"$(E2E_ADMIN_EMAIL)","password":"$(E2E_ADMIN_PASSWORD)"}' >/dev/null
+	curl -fsS -b .verify-cookies -X POST localhost:$(APP_BACKEND_PORT)/api/items -H 'Content-Type: application/json' \
+		-d '{"name":"verify","source":"make-verify"}' >/dev/null
+	curl -fsS -b .verify-cookies localhost:$(APP_BACKEND_PORT)/api/items | grep -q '"verify"'
+	@rm -f .verify-cookies
+{%- else %}
 	curl -fsS -X POST localhost:$(APP_BACKEND_PORT)/api/items -H 'Content-Type: application/json' \
 		-d '{"name":"verify","source":"make-verify"}' >/dev/null
 	curl -fsS localhost:$(APP_BACKEND_PORT)/api/items | grep -q '"verify"'
+{%- endif %}
 	curl -fsS localhost:$(APP_FRONTEND_PORT)/ >/dev/null
 	$(MAKE) e2e
 	@echo "── verify OK ──"
 
-.PHONY: help venv personas-venv test lint build up down logs-errors e2e verify verify-integrations
+.PHONY: help venv personas-venv test lint build up down logs-errors e2e verify verify-integrations{% if cookiecutter.auth == "password" %} create-admin{% endif %}

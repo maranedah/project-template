@@ -32,6 +32,33 @@ class Settings(BaseSettings):
 {%- if cookiecutter.auth == "password" %}
 
     # ── auth ──
+    session_ttl_minutes: int = 480
+    session_cookie_secure: bool = False  # True behind HTTPS (set in the deployed env)
+    login_max_attempts: int = 5
+    login_lock_minutes: int = 15
+    # Signs the OIDC state cookie. Empty = random per process (fine locally; set it when
+    # more than one instance serves the callback).
+    auth_state_secret: str = ""
+{%- if cookiecutter.use_entra == "yes" %}
+    # Entra ID sign-in is off until entra_client_id is set.
+    entra_tenant_id: str = ""
+    entra_client_id: str = ""
+    entra_client_secret: str = ""
+    entra_authority: str = ""  # default: https://login.microsoftonline.com/<tenant>/v2.0
+
+    @property
+    def entra_authority_url(self) -> str:
+        tenant = self.entra_tenant_id or "organizations"
+        return self.entra_authority or f"https://login.microsoftonline.com/{tenant}/v2.0"
+{%- endif %}
+{%- if cookiecutter.use_claveunica == "yes" %}
+    # ClaveÚnica sign-in is off until claveunica_client_id is set.
+    claveunica_client_id: str = ""
+    claveunica_client_secret: str = ""
+    claveunica_issuer: str = "https://accounts.claveunica.gob.cl"
+    claveunica_public_issuer: str = ""  # browser-facing base when it differs (local fake)
+    claveunica_verify_id_token: bool = True
+{%- endif %}
     # ── end auth ──
 {%- endif %}
 {%- if cookiecutter.use_storage == "yes" %}
