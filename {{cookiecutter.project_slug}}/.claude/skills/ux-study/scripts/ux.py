@@ -7,7 +7,8 @@ study.json, a static server for the built frontend, a browser) and logs every
 action. Other commands talk to it over localhost. See ../SKILL.md.
 
     ux.py admin init <root>              create <root>, its `ux` wrapper and the briefs
-    ux.py admin round <n> <dist-dir>     select round and build under test
+    ux.py admin round <n> <dist-dir|url> select round and build under test (url: external mode,
+                                         `{codigo}` -> record_by_agent; login_by_agent signs in first)
     ux.py <agent> start [--browser firefox|chrome] [--size 1440x900]
     ux.py <agent> <command> [args...]    run `ux.py <agent> help` for the list
     ux.py <agent> finish                 run objective checks, stop the stack
@@ -24,6 +25,7 @@ import re
 import shutil
 import signal
 import subprocess
+import tempfile
 import sys
 import threading
 import time
@@ -35,7 +37,7 @@ from pathlib import Path
 SKILL_DIR = Path(__file__).resolve().parents[1]
 REPO = SKILL_DIR.parents[2]
 STUDY_DIR = Path(os.environ.get("UX_STUDY_DIR", REPO / "tools/ux_study"))
-ROOT = Path(os.environ.get("UX_ROOT", "/tmp/ux-study"))
+ROOT = Path(os.environ.get("UX_ROOT", Path(tempfile.gettempdir()) / f"ux-study-{os.getuid()}"))
 FORMS = json.loads((Path(__file__).parent / "forms.json").read_text())
 STUDY = json.loads((STUDY_DIR / "study.json").read_text()) if (STUDY_DIR / "study.json").exists() else {}
 
@@ -45,7 +47,7 @@ HELP = """Commands (coordinates are CSS pixels in the page; screenshots use the 
   text                        print the visible page text
   click <index|text:...|css:...>   real pointer click on a control
   dbl <index|text:...|css:...>     real double-click on a control
-  click-xy X Y [--mod ctrl|shift|alt]    pointer click at a point (canvas lanes, piano roll)
+  click-xy X Y [--mod ctrl|shift|alt]    pointer click at a point (canvas or custom widgets)
   dbl-xy X Y [--mod ...]      double-click at a point
   right-xy X Y                right-click at a point
   drag X1 Y1 X2 Y2 [--mod ...]    press, move in steps, release
@@ -55,7 +57,7 @@ HELP = """Commands (coordinates are CSS pixels in the page; screenshots use the 
   set <index|css:...> VALUE   focus an input, replace its value and press Tab
   choose <index|css:...> LABEL     pick an option in a <select>
   key COMBO                   press keys: Space, ctrl+z, shift+ArrowRight, Delete, Tab
-  upload PATH                 hand a file to the Import file input (stands in for the native picker)
+  upload PATH                 hand a file to the page's file input (stands in for the native picker)
   dialog accept|dismiss [TEXT]     answer an open alert, confirm or prompt
   wait MS                     wait, 10000 ms at most
   reload                      reload the page
@@ -69,7 +71,8 @@ Testers only: eval JS, api METHOD PATH [JSON], offline on|off, stop-backend, sta
 """
 
 TESTER_ONLY = {"eval", "api", "offline", "stop-backend", "start-backend"}
-AGENT_RE = re.compile(r"^[pt](0[1-9]|10)$")
+# Personas p01..p15 (users and expert reviewers), testers t01..t10.
+AGENT_RE = re.compile(r"^(p(0[1-9]|1[0-5])|t(0[1-9]|10))$")
 
 # Admission control: sessions start only while the machine can hold them, so many
 # agents can be launched at once and the machine sets the pace.
@@ -88,7 +91,7 @@ mimetypes.add_type("application/wasm", ".wasm")
 
 
 def agent_slot(agent: str) -> int:
-    return int(agent[1:]) + (10 if agent[0] == "t" else 0)
+    return int(agent[1:]) + (15 if agent[0] == "t" else 0)
 
 
 def ports(agent: str) -> dict[str, int]:
@@ -141,8 +144,8 @@ def machine_pressure() -> str | None:
 def live_sessions() -> int:
     """Daemons running now, counted by whether their control port answers."""
     count = 0
-    for prefix in "pt":
-        for n in range(1, 11):
+    for prefix, last in (("p", 15), ("t", 10)):
+        for n in range(1, last + 1):
             try:
                 call(f"{prefix}{n:02d}", "ping", [], timeout=0.3)
                 count += 1
@@ -218,6 +221,38 @@ def launch(agent: str, args: list[str]) -> int:
     return 1
 
 
+def rubric_brief_values() -> dict[str, str]:
+    """Brief fragments for the optional study.json `rubric`, `checks` and `login_by_agent`."""
+    rubric, checks = STUDY.get("rubric"), STUDY.get("checks")
+    values = {"RUBRIC_TEXT": "", "RUBRIC_FORM": "", "CHECKS_TEXT": "", "LOGIN_NOTE": ""}
+    form_extra = ""
+    if rubric:
+        low, high = rubric.get("scale", [1, 7])
+        lines = "\n".join(f"  - `{i}`: {text}" for i, text in rubric["items"].items())
+        values["RUBRIC_TEXT"] = (
+            f"- `rubric`: how far you agree with each statement about the feature under test, "
+            f"{low} strongly disagree to {high} strongly agree. Judge only what you used; "
+            f"{low} or {high} is fine when earned.\n{lines}"
+        )
+        items = ",".join(f'"{i}":{low}' for i in rubric["items"])
+        form_extra += f',\n  "rubric": {{{items}}}'
+    if checks:
+        lines = "\n".join(f"  - `{i}`: {text}" for i, text in checks.items())
+        values["CHECKS_TEXT"] = (
+            "- `checks`: things you verify yourself. Report each as `ok` of `checked` (integers, "
+            f"0 <= ok <= checked).\n{lines}"
+        )
+        items = ",".join(f'"{i}":{{"ok":0,"checked":0}}' for i in checks)
+        form_extra += f',\n  "checks": {{{items}}}'
+    values["RUBRIC_FORM"] = form_extra
+    if STUDY.get("login_by_agent"):
+        values["LOGIN_NOTE"] = (
+            "- You are already signed in when `start` returns. Signing in is not part of your tasks "
+            "unless a task says so; if you are signed out, say so in your comments."
+        )
+    return values
+
+
 def render_brief(name: str) -> str:
     """Fill a brief template with this project's description, tasks and notes."""
     tasks = STUDY.get("tasks", {})
@@ -233,6 +268,7 @@ def render_brief(name: str) -> str:
         "OWN_GOAL": own_goal,
         "TASK_COUNT": str(len(tasks) + 1),
         "SEQ_JSON": ",".join(f'"{k}":1' for k in [*tasks, own_goal]),
+        **rubric_brief_values(),
     }
     text = (SKILL_DIR / "references" / f"brief-{name}.md").read_text()
     for key, value in values.items():
@@ -242,6 +278,9 @@ def render_brief(name: str) -> str:
 
 def admin(args: list[str]) -> int:
     if args[:1] == ["init"]:
+        if not STUDY:
+            print(f"missing {STUDY_DIR / 'study.json'}: create it from references/study.example.json")
+            return 2
         root = Path(args[1]).resolve()
         root.mkdir(parents=True, exist_ok=True)
         wrapper = root / "ux"
@@ -331,7 +370,15 @@ class Daemon:
         self.downloads.mkdir(exist_ok=True)
         self.data = self.dir / "data"
         self.ports = ports(agent)
-        self.url = f"http://localhost:{self.ports['front']}/"
+        # External mode: `admin round <n> <url>` with an http(s) URL drives an app that is
+        # already running (e.g. a server-rendered app with its own backend) instead of a
+        # static build served by this daemon.
+        self.external = str(current()["dist"]).startswith(("http://", "https://"))
+        url = str(current()["dist"])
+        # `{codigo}` in an external URL picks this agent's own record (study.json
+        # "record_by_agent"), so several records can be studied with paired agents.
+        url = url.replace("{codigo}", STUDY.get("record_by_agent", {}).get(agent, ""))
+        self.url = url if self.external else f"http://localhost:{self.ports['front']}/"
         self.procs: dict[str, subprocess.Popen] = {}
         self.driver = None
         self.ready = False
@@ -383,6 +430,9 @@ class Daemon:
 
     def start_stack(self) -> None:
         self.data.mkdir(exist_ok=True)
+        if self.external:
+            urllib.request.urlopen(self.url, timeout=60)
+            return
         for service in STUDY.get("services", []):
             self.start_service(service)
         front = ThreadingHTTPServer(
@@ -473,8 +523,43 @@ class Daemon:
         self.driver.script.add_console_message_handler(self.on_console)
         self.driver.script.add_javascript_error_handler(self.on_js_error)
         self.fit_window()
+        if self.external:
+            self.login()
         self.driver.get(self.url)
         self.wait_for_app()
+
+    def login(self) -> bool:
+        """Sign this agent in (external mode, study.json `login_by_agent` + `login`) before handoff."""
+        creds = STUDY.get("login_by_agent", {}).get(self.agent)
+        if not creds:
+            return False
+        from urllib.parse import urljoin
+
+        from selenium.webdriver.common.by import By
+
+        spec = {
+            "path": "/login",
+            "email": "[data-testid=login-email]",
+            "password": "[data-testid=login-password]",
+            "submit": "[data-testid=login-submit]",
+            **STUDY.get("login", {}),
+        }
+        d = self.driver
+        d.get(urljoin(self.url, spec["path"]))
+        for _ in range(40):
+            if d.find_elements(By.CSS_SELECTOR, spec["email"]):
+                break
+            time.sleep(0.5)
+        else:
+            raise RuntimeError(f"login form not found at {spec['path']}")
+        d.find_element(By.CSS_SELECTOR, spec["email"]).send_keys(creds["email"])
+        d.find_element(By.CSS_SELECTOR, spec["password"]).send_keys(creds["password"])
+        d.find_element(By.CSS_SELECTOR, spec["submit"]).click()
+        for _ in range(40):
+            time.sleep(0.5)
+            if spec["path"] not in d.current_url:
+                return True
+        raise RuntimeError(f"login did not leave {spec['path']}: wrong seeded credentials?")
 
     def fit_window(self) -> None:
         d, (w, h) = self.driver, self.size
@@ -579,8 +664,14 @@ class Daemon:
         raise ValueError("target must be an index, text:... or css:...")
 
     def center(self, el) -> tuple[int, int]:
+        # A real user scrolls to a control before clicking it; without this, controls below
+        # the fold fail with "move target out of bounds" and read as app faults.
         r = self.driver.execute_script(
-            "const r = arguments[0].getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]", el
+            """const el = arguments[0]; let r = el.getBoundingClientRect();
+            if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) {
+              el.scrollIntoView({block: 'center', inline: 'nearest'}); r = el.getBoundingClientRect();
+            }
+            return [r.x + r.width / 2, r.y + r.height / 2]""", el
         )
         return round(r[0]), round(r[1])
 
@@ -633,7 +724,8 @@ class Daemon:
         names = {
             "ctrl": Keys.CONTROL, "shift": Keys.SHIFT, "alt": Keys.ALT, "meta": Keys.META,
             "space": Keys.SPACE, "delete": Keys.DELETE, "backspace": Keys.BACKSPACE, "tab": Keys.TAB,
-            "enter": Keys.ENTER, "escape": Keys.ESCAPE, "esc": Keys.ESCAPE,
+            "enter": Keys.ENTER, "return": Keys.ENTER, "escape": Keys.ESCAPE, "esc": Keys.ESCAPE,
+            "pageup": Keys.PAGE_UP, "pagedown": Keys.PAGE_DOWN,
             "arrowleft": Keys.ARROW_LEFT, "arrowright": Keys.ARROW_RIGHT,
             "arrowup": Keys.ARROW_UP, "arrowdown": Keys.ARROW_DOWN,
             "home": Keys.HOME, "end": Keys.END,
@@ -727,6 +819,21 @@ class Daemon:
                   bubbles: true, cancelable: true }));""",
                 x, y, dx, dy, mod == "ctrl", mod == "shift",
             ))
+            if not mod:
+                # A synthetic WheelEvent never scrolls. Scroll what a real wheel would: the
+                # nearest scrollable ancestor under the pointer, else the page.
+                self.driver.execute_script(
+                    """const [x, y, dx, dy] = arguments;
+                    let el = document.elementFromPoint(x, y);
+                    while (el && el !== document.body) {
+                      const st = getComputedStyle(el);
+                      if (/(auto|scroll)/.test(st.overflowY) && el.scrollHeight > el.clientHeight) {
+                        el.scrollBy(dx, dy); return; }
+                      el = el.parentElement;
+                    }
+                    window.scrollBy(dx, dy);""",
+                    x, y, dx, dy,
+                )
             return "ok"
         if cmd == "type":
             clear = "--clear" in args
@@ -739,6 +846,18 @@ class Daemon:
             return "ok"
         if cmd == "set":
             el = self.locate(args[0])
+            if el.tag_name == "input" and el.get_attribute("type") in ("range", "color", "date"):
+                # Keys cannot type into these. Set the value the way a drag would: through
+                # the native setter (so React sees it) plus input + change events.
+                self.driver.execute_script(
+                    """const [el, v] = arguments;
+                    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+                    set.call(el, v);
+                    el.dispatchEvent(new Event('input', {bubbles: true}));
+                    el.dispatchEvent(new Event('change', {bubbles: true}));""",
+                    el, args[1],
+                )
+                return f"value now {el.get_attribute('value')!r}"
             x, y = self.center(el)
             self.click_at(x, y)
             self.keys("ctrl+a")
@@ -873,6 +992,29 @@ class Daemon:
             return {"output": "\n".join([str(output), *notes])}
 
 
+def validate_rubric(form: dict) -> list[str]:
+    """`rubric` is required when study.json defines one; `checks` are optional but must be sane."""
+    problems = []
+    rubric = STUDY.get("rubric")
+    if rubric:
+        low, high = rubric.get("scale", [1, 7])
+        answers = form.get("rubric")
+        if not isinstance(answers, dict):
+            return [*problems, "rubric: section required"]
+        for item in rubric["items"]:
+            value = answers.get(item)
+            if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+                problems.append(f"rubric.{item}: integer {low}..{high} required")
+    known = STUDY.get("checks", {})
+    for cid, c in (form.get("checks") or {}).items():
+        ok, checked = (c.get("ok"), c.get("checked")) if isinstance(c, dict) else (None, None)
+        if known and cid not in known:
+            problems.append(f"checks.{cid}: unknown check")
+        elif not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in (ok, checked)) or ok > checked:
+            problems.append(f"checks.{cid}: integers with 0 <= ok <= checked required")
+    return problems
+
+
 def validate_form(agent: str, form: dict) -> list[str]:
     spec = FORMS["persona_form"] if agent[0] == "p" else FORMS["tester_form"]
     if agent[0] == "p":
@@ -888,6 +1030,8 @@ def validate_form(agent: str, form: dict) -> list[str]:
     for field in spec["comments"]:
         if not str(form.get("comments", {}).get(field, "")).strip():
             problems.append(f"comments.{field}: required")
+    if agent[0] == "p":
+        problems += validate_rubric(form)
     if agent[0] == "t":
         for i, issue in enumerate(form.get("issues", [])):
             for field in FORMS["issue_fields"]:
@@ -939,8 +1083,11 @@ def main() -> int:
     agent, cmd, rest = sys.argv[1], sys.argv[2], sys.argv[3:]
     if agent == "admin":
         return admin([cmd, *rest])
+    if not STUDY and cmd == "start":
+        print(f"missing {STUDY_DIR / 'study.json'}: create it from references/study.example.json")
+        return 2
     if not AGENT_RE.match(agent):
-        print("agent must be p01..p10 or t01..t10")
+        print("agent must be p01..p15 or t01..t10")
         return 2
     if cmd == "__daemon__":
         return serve(agent, rest)

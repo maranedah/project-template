@@ -35,7 +35,7 @@ failing, so subagent `Read` calls came back declined.
 - Keep the default of 2 sessions. `start` refuses a slot when memory, swap or load is
   tight, and prints `BUSY`. Raise `UX_MAX_SESSIONS` only on an idle machine, and don't
   launch many agents and rely on the gate alone: it can't see what starts after it.
-- Start agents as slots free. Heavy fixtures (long audio or video) run alone, last.
+- Start agents as slots free. Heavy fixtures (large files, long media) run alone, last.
 - If reads get declined in a burst, or commands time out together, stop launching and
   check `journalctl -k | grep -i "killed process"` and the load. Shut sessions down with
   `$UX <id> finish`, and tell the user before anything else.
@@ -161,8 +161,46 @@ narrow near files you didn't write, and don't run `git checkout` on files in the
   when a click seems to do nothing.
 - A native file picker can't be driven, so `upload` stands in for it.
 - `wheel` sends a DOM event and won't scroll native containers. Use `eval` with `scrollTop`.
-- Agents can't hear audio, and headless browsers have no MIDI or real display.
+- Agents can't hear audio, and headless browsers have no real display or media devices.
 - Per-session memory cap is `UX_SESSION_MEMORY_MAX` (2500M). Too low and it kills a working
   session, which the persona then scores as an app freeze.
 - If Playwright is killed by a timeout its web server can stay behind holding the port.
   Check who owns a process before killing it: it may belong to another session.
+
+## Feature rubric and target
+
+Use it when a study judges one feature against a bar (a build with an acceptance target),
+not only general usability. SUS stays; the rubric adds statements about the feature.
+
+- `study.json` `"rubric": {"scale": [1,7], "items": {"<id>": "<statement>"}, "target": {"mean": 5.5, "min_item": 4.5}}`.
+  The brief lists the statements and `finish`/`submit` rejects a form whose `rubric`
+  lacks an id or has a value out of range. Rounds without a rubric stay valid.
+- Write statements in the persona's voice, one claim each, positive ("I found X without
+  doubt"), checkable by what a user saw, in the app's language. No double-barrelled
+  items; no statement that restates a SUS question.
+- `"checks": {"<id>": "<what to verify>"}` are counts the persona verifies itself and
+  reports as `{"ok": n, "checked": m}` (non-negative, ok <= checked). `analyze.py`
+  totals them per check and overall. Prefer an `objective.py` check when the app can
+  verify the state itself.
+- `analyze.py` reports per round the mean per item, overall mean, per-agent mean,
+  checks ratio and `target_met` (mean >= target.mean and no item mean below
+  `min_item`). `paired` gains a `rubric` entry. `progress.py` shows a rubric column.
+- **Stop rule on the rubric:** `target_met`, or two consecutive rounds gaining < 0.3 on
+  the 1-7 mean (`rubric_trend.flat_stop`), or the round cap. Same honesty caveats:
+  LLM raters drift toward "agree", so keep agents blind to the target.
+
+## Signed-in personas
+
+For an app with accounts run in external mode (`admin round N http://host:port/path`)
+and give each persona its seeded login in `study.json`:
+
+```json
+"login": {"path": "/login", "email": "[data-testid=login-email]", "password": "[data-testid=login-password]", "submit": "[data-testid=login-submit]"},
+"login_by_agent": {"p01": {"email": "...", "password": "..."}}
+```
+
+`start` opens `path` on the app's origin, fills and submits, waits until the URL leaves
+it, then opens the round URL. The sign-in is therefore not part of the scored session
+unless a task says so (then leave that agent out of `login_by_agent`). Agents without an
+entry start signed out. Use throw-away seeded accounts on a local stack only; the
+credentials sit in `study.json`, so never put real ones there.

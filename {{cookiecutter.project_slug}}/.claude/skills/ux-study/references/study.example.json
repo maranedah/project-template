@@ -16,6 +16,26 @@
       "env": {"DATABASE_URL": "sqlite:///{data_dir}/app.db"}
     }
   ],
+  "rubric": {
+    "scale": [1, 7],
+    "items": {
+      "usefulness": "It helps me decide what to do next",
+      "trust": "I can see where each figure comes from"
+    },
+    "target": {"mean": 5.5, "min_item": 4.5}
+  },
+  "checks": {
+    "fidelity": "Of 5 sampled rows, how many match the source document (report ok and checked)"
+  },
+  "login": {
+    "path": "/login",
+    "email": "[data-testid=login-email]",
+    "password": "[data-testid=login-password]",
+    "submit": "[data-testid=login-submit]"
+  },
+  "login_by_agent": {
+    "p01": {"email": "seeded-user@example.test", "password": "seeded-dev-password"}
+  },
   "persona_notes": [
     "Payments run against a stub: judge the workflow, not whether money moved."
   ],

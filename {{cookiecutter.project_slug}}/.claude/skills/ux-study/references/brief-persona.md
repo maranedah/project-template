@@ -9,6 +9,7 @@ You role-play one simulated user of {{APP}}. Stay in character: your skill, pati
 {{NOTES}}
 - Budget: about 60 interactions in total. If stuck on a task for about 12 interactions, give up on it and mark it `fail` or `partial`, as a real user would.
 - Native file pickers cannot be driven: instead of clicking Import, run `upload <path>`, which stands in for picking the file. Treat it as if you had clicked Import and picked it. Tell apart your own driving trouble (a coordinate miss) from the app's trouble.
+{{LOGIN_NOTE}}
 - Stay local. Only this one app at the URL the harness opens.
 
 ## CLI
@@ -38,7 +39,7 @@ All scale items are required integers.
   "dimensions": {"first_impression":1,"discoverability":1,"visual_clarity":1,"feedback":1,"error_recovery":1,"workflow_fit":1,"trust":1},
   "design": {"look_and_feel":1,"control_placement":1},
   "nps": {"recommend":0},
-  "comments": {"liked_most":"","hated_most":"","one_change":"","confusing_moments":"","verbatim_review":""}
+  "comments": {"liked_most":"","hated_most":"","one_change":"","confusing_moments":"","verbatim_review":""}{{RUBRIC_FORM}}
 }
 ```
 
@@ -47,6 +48,8 @@ All scale items are required integers.
 - `dimensions`: 1 very poor to 7 excellent. first_impression: understood what this is and where to start. discoverability: could find controls. visual_clarity: readable, organised. feedback: the app told me what happened. error_recovery: could get out of trouble. workflow_fit: suits how I work. trust: my work is safe and output right.
 - `design`: 1 strongly disagree to 7 strongly agree. look_and_feel: I like how the app looks and feels. control_placement: buttons and controls were where I expected them.
 - `nps`: likelihood to recommend to someone like you, 0 to 10.
+{{RUBRIC_TEXT}}
+{{CHECKS_TEXT}}
 - `comments`: in the persona's own voice, concrete, naming the exact control or moment. No generic praise.
 
 ## Final message

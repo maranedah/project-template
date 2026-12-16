@@ -7,10 +7,13 @@ Writes <results-dir>/summary.json and prints tables for the findings docs.
 from __future__ import annotations
 
 import json
+import os
 import random
 import statistics as st
 import sys
 from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[4]
 
 DIMS = ["first_impression", "discoverability", "visual_clarity", "feedback", "error_recovery", "workflow_fit", "trust"]
 QUALITY = ["functional_correctness", "robustness", "data_safety", "error_handling", "performance", "accessibility"]
@@ -39,7 +42,48 @@ def load(round_dir: Path) -> dict[str, dict]:
     return out
 
 
-def personas(data: dict[str, dict]) -> dict:
+def rubric_of(form: dict) -> dict[str, int]:
+    return form.get("rubric", {})
+
+
+def load_study(base: Path) -> dict:
+    """The study config: <results-dir>/study.json if stored there, else the project's own."""
+    for path in (base / "study.json", Path(os.environ.get("UX_STUDY_DIR", REPO / "tools/ux_study")) / "study.json"):
+        if path.exists():
+            return json.loads(path.read_text())
+    return {}
+
+
+def rubric_summary(forms: dict[str, dict], results: dict[str, dict], study: dict) -> dict:
+    """Feature rubric (1-7 statements) and objective-ish checks. Empty when the round has none."""
+    out: dict = {}
+    if forms and all(rubric_of(f) for f in forms.values()):
+        ids = sorted({i for f in forms.values() for i in rubric_of(f)})
+        items = {i: round(st.mean(f["rubric"][i] for f in forms.values() if i in f["rubric"]), 2) for i in ids}
+        by_agent = {a: round(st.mean(f["rubric"].values()), 2) for a, f in forms.items()}
+        mean = round(st.mean(items.values()), 2)
+        rubric = {"items": items, "mean": mean, "min_item": min(items.values()), "by_agent": by_agent}
+        target = study.get("rubric", {}).get("target")
+        if target:
+            rubric["target"] = target
+            rubric["target_met"] = mean >= target.get("mean", 0) and min(items.values()) >= target.get("min_item", 0)
+        out["rubric"] = rubric
+    reported = [f["checks"] for f in forms.values() if f.get("checks")]
+    if reported:
+        totals: dict[str, dict] = {}
+        for checks in reported:
+            for cid, c in checks.items():
+                t = totals.setdefault(cid, {"ok": 0, "checked": 0})
+                t["ok"] += c["ok"]
+                t["checked"] += c["checked"]
+        for t in totals.values():
+            t["ratio"] = round(t["ok"] / t["checked"], 3) if t["checked"] else None
+        ok, checked = sum(t["ok"] for t in totals.values()), sum(t["checked"] for t in totals.values())
+        out["checks"] = {"by_check": totals, "ok": ok, "checked": checked, "ratio": round(ok / checked, 3) if checked else None}
+    return out
+
+
+def personas(data: dict[str, dict], study: dict | None = None) -> dict:
     rows = {a: d for a, d in data.items() if a[0] == "p"}
     if not rows:
         return {}
@@ -61,7 +105,9 @@ def personas(data: dict[str, dict]) -> dict:
             ),
             "median_actions": st.median(actions) if actions else None,
         }
+    extra = rubric_summary(forms, results, study or {})
     return {
+        **extra,
         "n": len(rows),
         "sus": {a: sus(f["sus"]) for a, f in forms.items()},
         "sus_mean": round(st.mean(sus(f["sus"]) for f in forms.values()), 1),
@@ -116,11 +162,21 @@ def paired(before: dict[str, float], after: dict[str, float], seed: int = 7) -> 
 def main() -> int:
     base = Path(sys.argv[1])
     rounds = sys.argv[2:] or sorted(p.name.split("-")[1] for p in base.glob("round-*"))
-    summary = {r: {"personas": personas(load(base / f"round-{r}")), "testers": testers(load(base / f"round-{r}"))} for r in rounds}
+    study = load_study(base)
+    summary = {
+        r: {"personas": personas(load(base / f"round-{r}"), study), "testers": testers(load(base / f"round-{r}"))}
+        for r in rounds
+    }
     if len(rounds) >= 2:
         a, b = summary[rounds[0]]["personas"], summary[rounds[-1]]["personas"]
         if a and b:
             summary["paired"] = {"sus": paired(a["sus"], b["sus"]), "recommend": paired(a["recommend"], b["recommend"])}
+            if "rubric" in a and "rubric" in b:
+                summary["paired"]["rubric"] = paired(a["rubric"]["by_agent"], b["rubric"]["by_agent"])
+        means = [summary[r]["personas"]["rubric"]["mean"] for r in rounds if "rubric" in summary[r]["personas"]]
+        if len(means) >= 3:
+            gains = [round(y - x, 2) for x, y in zip(means, means[1:])]
+            summary["rubric_trend"] = {"means": means, "gains": gains, "flat_stop": all(g < 0.3 for g in gains[-2:])}
     (base / "summary.json").write_text(json.dumps(summary, indent=1))
     print(json.dumps(summary, indent=1))
     return 0
