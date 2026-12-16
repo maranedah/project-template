@@ -1,5 +1,5 @@
-"""Fake identity provider for local development and e2e: Microsoft Entra ID and ClaveÚnica
-in one small service. NOT a real IdP: the screens say so, any password is accepted, and the
+"""Fake identity provider for local development and e2e: Microsoft Entra ID, Google and
+ClaveÚnica in one small service. NOT a real IdP: the screens say so, any password is accepted, and the
 signing key is generated at start-up. It speaks the real protocols (discovery, JWKS, RS256
 id_tokens, single-use codes), so the backend runs the same verification path as in production.
 
@@ -10,6 +10,13 @@ URLs (the backend reaches the INTERNAL base, the browser the PUBLIC one):
     GET  /entra/{tenant}/discovery/v2.0/keys
     GET  /entra/{tenant}/oauth2/v2.0/authorize     screen: e-mail (or ?login_hint=)
     POST /entra/{tenant}/oauth2/v2.0/token
+  Google     issuer  {INTERNAL}/google (the app's APP_GOOGLE_ISSUER)
+    GET  /google/.well-known/openid-configuration
+    GET  /google/oauth2/v3/certs
+    GET  /google/o/oauth2/v2/auth                  screen: e-mail (or ?login_hint=)
+    POST /google/token
+    id_token carries email_verified=true and, for a non-gmail.com address, hd=<domain>;
+    an address whose local part starts with "unverified." gets email_verified=false.
   ClaveÚnica  base {INTERNAL}/claveunica (same paths and shapes as accounts.claveunica.gob.cl)
     GET  /claveunica/openid/authorize/             screen: RUN + clave (any non-empty clave)
     POST /claveunica/openid/token/
@@ -44,6 +51,7 @@ INTERNAL = os.environ.get("FAKE_OIDC_INTERNAL_URL", "http://fake-oidc:9100").rst
 PUBLIC = os.environ.get("FAKE_OIDC_PUBLIC_URL", "http://localhost:9100").rstrip("/")
 TENANT = os.environ.get("FAKE_OIDC_TENANT_ID", "fake-tenant")
 ENTRA_ISSUER = f"{INTERNAL}/entra/{TENANT}/v2.0"
+GOOGLE_ISSUER = f"{INTERNAL}/google"
 CU_ISSUER = f"{INTERNAL}/claveunica/openid"
 
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -63,11 +71,13 @@ _JWK = {**jwk.construct(_PUBLIC_PEM, algorithm="RS256").to_dict(), "kid": _KID, 
 @dataclass
 class _Grant:
     provider: str
-    subject: str  # e-mail (entra) or canonical RUN "12345678-5" (claveunica)
+    subject: str  # e-mail (entra, google) or canonical RUN "12345678-5" (claveunica)
     nonce: str
     client_id: str
     redirect_uri: str
     name: str
+    email_verified: bool = True
+    hd: str = ""
 
 
 _CODES: dict[str, _Grant] = {}
@@ -197,6 +207,60 @@ async def entra_token(tenant: str, request: Request) -> JSONResponse:
     return _token(await _form(request), "entra")
 
 
+# ── Google ──────────────────────────────────────────────────────────────────
+_GOOGLE_TITLE = "Iniciar sesión (Google simulado)"
+
+
+@app.get("/google/.well-known/openid-configuration")
+def google_discovery() -> dict[str, object]:
+    return {
+        "issuer": GOOGLE_ISSUER,
+        "authorization_endpoint": f"{PUBLIC}/google/o/oauth2/v2/auth",
+        "token_endpoint": f"{INTERNAL}/google/token",
+        "jwks_uri": f"{INTERNAL}/google/oauth2/v3/certs",
+        "response_types_supported": ["code"],
+        "id_token_signing_alg_values_supported": ["RS256"],
+    }
+
+
+@app.get("/google/oauth2/v3/certs")
+def google_keys() -> dict[str, object]:
+    return {"keys": [_JWK]}
+
+
+@app.get("/google/o/oauth2/v2/auth", response_class=HTMLResponse)
+def google_authorize(redirect_uri: str, state: str = "", client_id: str = "", nonce: str = "",
+                     login_hint: str = "") -> HTMLResponse:  # fmt: skip
+    _require_http(redirect_uri)
+    q = {"redirect_uri": redirect_uri, "state": state, "client_id": client_id, "nonce": nonce}
+    return _page(_GOOGLE_TITLE, "Correo de Google", "email", "/google/o/oauth2/v2/auth", _hidden(q), login_hint)
+
+
+@app.post("/google/o/oauth2/v2/auth", response_model=None)
+async def google_approve(request: Request) -> RedirectResponse | HTMLResponse:
+    f = await _form(request)
+    _require_http(f.get("redirect_uri", ""))
+    if f.get("action") == "cancel":
+        return _back(f["redirect_uri"], error="access_denied", state=f.get("state", ""))
+    email = f.get("email", "").strip().lower()
+    if not _EMAIL.match(email):
+        return _page(_GOOGLE_TITLE, "Correo de Google", "email", "/google/o/oauth2/v2/auth",
+                     _hidden(f), f.get("email", ""), "Escriba su correo completo.")  # fmt: skip
+    local, domain = email.split("@", 1)
+    code = secrets.token_urlsafe(16)
+    _CODES[code] = _Grant(
+        "google", email, f.get("nonce", ""), f.get("client_id", ""), f["redirect_uri"],
+        local.replace(".", " ").title(), email_verified=not local.startswith("unverified."),
+        hd="" if domain == "gmail.com" else domain,
+    )  # fmt: skip
+    return _back(f["redirect_uri"], code=code, state=f.get("state", ""))
+
+
+@app.post("/google/token")
+async def google_token(request: Request) -> JSONResponse:
+    return _token(await _form(request), "google")
+
+
 # ── ClaveÚnica ──────────────────────────────────────────────────────────────
 @app.get("/claveunica/openid/.well-known/openid-configuration")
 def cu_discovery() -> dict[str, object]:
@@ -283,6 +347,11 @@ def _token(f: dict[str, str], provider: str) -> JSONResponse:
         claims |= {"iss": ENTRA_ISSUER, "sub": hashlib.sha256(grant.subject.encode()).hexdigest()[:32],
                    "name": grant.name, "email": grant.subject, "preferred_username": grant.subject,
                    "tid": TENANT, "amr": ["pwd"]}  # fmt: skip
+    elif provider == "google":
+        claims |= {"iss": GOOGLE_ISSUER, "sub": hashlib.sha256(grant.subject.encode()).hexdigest()[:21],
+                   "name": grant.name, "email": grant.subject, "email_verified": grant.email_verified}  # fmt: skip
+        if grant.hd:
+            claims["hd"] = grant.hd
     else:
         claims |= {"iss": CU_ISSUER, "sub": hashlib.sha256(grant.subject.encode()).hexdigest()[:24]}
     access = secrets.token_urlsafe(24)

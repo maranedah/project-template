@@ -42,6 +42,9 @@ Branch protection commands live in `.claude/INIT.md` step 2 — don't duplicate 
 {%- if cookiecutter.auth == "password" and cookiecutter.use_entra == "yes" %}
 | `entra-client-secret` | `APP_ENTRA_CLIENT_SECRET` | by hand |
 {%- endif %}
+{%- if cookiecutter.auth == "password" and cookiecutter.use_google == "yes" %}
+| `google-client-secret` | `APP_GOOGLE_CLIENT_SECRET` | by hand |
+{%- endif %}
 {%- if cookiecutter.auth == "password" and cookiecutter.use_claveunica == "yes" %}
 | `claveunica-client-secret` | `APP_CLAVEUNICA_CLIENT_SECRET` | by hand, once delivered |
 {%- endif %}

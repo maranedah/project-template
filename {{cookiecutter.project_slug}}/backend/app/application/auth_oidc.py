@@ -2,7 +2,7 @@
 
 `start` returns the provider URL plus the `state` and `nonce` the caller must remember (the
 HTTP layer binds them to the browser in a signed cookie). `finish` verifies the identity and
-matches an EXISTING account: by e-mail for Entra, by RUN for ClaveÚnica. Accounts are never
+matches an EXISTING account: by e-mail for Entra and Google, by RUN for ClaveÚnica. Accounts are never
 created here and every attempt, rejections included, is logged as a sign-in event.
 """
 

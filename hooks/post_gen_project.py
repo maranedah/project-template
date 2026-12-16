@@ -17,8 +17,10 @@ ENABLED = {
     "mail_smtp": "{{ cookiecutter.mail }}" == "smtp",
     "mail_graph": "{{ cookiecutter.mail }}" == "graph",
     "auth": "{{ cookiecutter.auth }}" == "password",
-    "oidc": "yes" in ("{{ cookiecutter.use_entra }}", "{{ cookiecutter.use_claveunica }}"),
+    "oidc": "yes"
+    in ("{{ cookiecutter.use_entra }}", "{{ cookiecutter.use_google }}", "{{ cookiecutter.use_claveunica }}"),
     "entra": "{{ cookiecutter.use_entra }}" == "yes",
+    "google": "{{ cookiecutter.use_google }}" == "yes",
     "claveunica": "{{ cookiecutter.use_claveunica }}" == "yes",
     "storage": "{{ cookiecutter.use_storage }}" == "yes",
     "firmagob": "{{ cookiecutter.use_firmagob }}" == "yes",
@@ -81,6 +83,11 @@ LAYER_PATHS: dict[str, list[str]] = {
         "backend/app/infrastructure/auth/entra.py",
         "backend/tests/auth/test_entra.py",
         "frontend/src/components/molecules/EntraButton.tsx",
+    ],
+    "google": [
+        "backend/app/infrastructure/auth/google.py",
+        "backend/tests/auth/test_google.py",
+        "frontend/src/components/molecules/GoogleButton.tsx",
     ],
     "claveunica": [
         "backend/app/infrastructure/auth/claveunica.py",

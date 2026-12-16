@@ -67,6 +67,22 @@ def check(settings: Settings, report: Report, args: argparse.Namespace) -> None:
             ("issuer", "authorization_endpoint", "token_endpoint", "jwks_uri"),
         )
 {%- endif %}
+{%- if cookiecutter.use_google == "yes" %}
+    if not settings.google_client_id:
+        report.line("SKIPPED", NAME, "Google: APP_GOOGLE_CLIENT_ID is empty (provider off)")
+    elif _sane(
+        "Google", report, client_id=settings.google_client_id,
+        secret=settings.google_client_secret, base=settings.google_issuer,
+        redirect=redirect % "google",
+    ):
+        if not settings.google_allowed_domain_list:
+            report.line("WARN", NAME, "Google: APP_GOOGLE_ALLOWED_DOMAINS empty, any Google account may match a user")
+        _reachable(
+            "Google", report, http,
+            f"{settings.google_issuer.rstrip('/')}/.well-known/openid-configuration",
+            ("issuer", "authorization_endpoint", "token_endpoint", "jwks_uri"),
+        )
+{%- endif %}
 {%- if cookiecutter.use_claveunica == "yes" %}
     if not settings.claveunica_client_id:
         report.line("SKIPPED", NAME, "ClaveÚnica: APP_CLAVEUNICA_CLIENT_ID is empty (provider off)")
