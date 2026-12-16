@@ -76,6 +76,17 @@ Journey steps are `{paso, op, ...args, nav}`; `{fila}` expands to `-fila-movil` 
 or `-enlace`, `{usuario}` to the login. File the numbers in
 [benchmarks/ui_response_time.md](../../04-findings/benchmarks/ui_response_time.md).
 
+## Rubric and signed-in studies
+
+The skill's own session CLI (not this harness) also runs studies against a feature bar:
+`study.json` may define a `rubric` (statements rated 1-7 plus a target mean and `min_item`),
+`checks` (counts the persona verifies, `ok` of `checked`) and `login_by_agent` (a seeded
+login per persona, signed in before the round URL opens). `analyze.py` reports per-item
+means, `target_met` and the trend; `/persona-eval rubric=<file>` selects the file. Method:
+"Feature rubric and target" and "Signed-in personas" in the
+[skill](../../../.claude/skills/ux-study/SKILL.md). Personas driven through this harness
+sign in with `abrir --usuario` instead.
+
 ## Persona brief (give each subagent)
 
 The app URL, the login, the device, the CLI line above and: act as that user, one action

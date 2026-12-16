@@ -1,12 +1,14 @@
-# /persona-eval — simulated users use the app, score it, and the app is improved
+# /persona-eval — simulated users use the app, score it (SUS and an optional feature rubric), and the app is improved
 
 Arguments (`$ARGUMENTS`, optional): `n=<personas>` (default 10), `target=<score>`,
 `rounds=<max>` (default 3), `scope=<route or module>`, `eval-only`, `journey=W-NN`
-(mid-build round: only the personas whose work is that journey, once it first passes).
+(mid-build round: only the personas whose work is that journey, once it first passes),
+`rubric=<file>` (a `study.json` with `rubric`/`checks`/`login_by_agent`; default
+`tools/ux_study/study.json`). `target=<score>` is the SUS, or the rubric mean when a rubric is set.
 
 Run the `ux-study` skill (`.claude/skills/ux-study/SKILL.md`) — it owns the method, the
-session harness, the memory guard (two browser sessions at most) and the honesty
-caveats. This command only sets how to use it for a product build:
+session harness, the memory guard (two browser sessions at most), "Feature rubric and
+target", "Signed-in personas" and the honesty caveats. This command only sets how to use it for a product build:
 
 1. **Panel by role.** Besides the skill's spread (beginner, expert, low vision,
    low confidence, outsider), cover every role of the product with its own seeded
@@ -31,8 +33,10 @@ caveats. This command only sets how to use it for a product build:
    severity; root causes, not the persona's exact path; regression test per fix;
    `make test` + `make e2e` green before the next round. Fix agents may code and run
    gates while a batch runs but never restart services; deploy once between batches.
-5. **Stop** per the skill (target met, two flat rounds, or `rounds` reached).
-6. **Report** the per-persona table per round, what moved it, the remaining issues,
+5. **Stop** per the skill: target met (with a rubric: mean and no item below `min_item`,
+   plus every check in its bar), two rounds gaining < 0.3 on the 1-7 mean
+   (`rubric_trend.flat_stop`), or `rounds` reached. Without a rubric use the SUS rule.
+6. **Report** the per-persona table per round (SUS, rubric mean, checks ok/checked), what moved it, the remaining issues,
    and the skill's caveat that these are role-plays, not users.
 7. **Harness.** Personas drive the app through `tools/personas/` (one shared headless
    Chrome, one context per persona, one action per Bash call), not through the skill's
