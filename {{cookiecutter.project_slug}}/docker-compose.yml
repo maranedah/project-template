@@ -73,6 +73,12 @@ services:
       APP_ENTRA_CLIENT_SECRET: ${APP_ENTRA_CLIENT_SECRET:-}
       APP_ENTRA_AUTHORITY: ${APP_ENTRA_AUTHORITY:-}
 {%- endif %}
+{%- if cookiecutter.use_google == "yes" %}
+      APP_GOOGLE_CLIENT_ID: ${APP_GOOGLE_CLIENT_ID:-}
+      APP_GOOGLE_CLIENT_SECRET: ${APP_GOOGLE_CLIENT_SECRET:-}
+      APP_GOOGLE_ISSUER: ${APP_GOOGLE_ISSUER:-https://accounts.google.com}
+      APP_GOOGLE_ALLOWED_DOMAINS: ${APP_GOOGLE_ALLOWED_DOMAINS:-}
+{%- endif %}
 {%- if cookiecutter.use_claveunica == "yes" %}
       APP_CLAVEUNICA_CLIENT_ID: ${APP_CLAVEUNICA_CLIENT_ID:-}
       APP_CLAVEUNICA_CLIENT_SECRET: ${APP_CLAVEUNICA_CLIENT_SECRET:-}
@@ -190,8 +196,8 @@ services:
 {%- endif %}
 {%- if cookiecutter.auth == "password" %}
   # ── auth ──
-{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" %}
-  # Fake Entra ID + ClaveÚnica (fakes/fake-oidc). The browser reaches it on APP_OIDC_FAKE_PORT,
+{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" or cookiecutter.use_google == "yes" %}
+  # Fake Entra ID + Google + ClaveÚnica (fakes/fake-oidc). The browser reaches it on APP_OIDC_FAKE_PORT,
   # the backend on http://fake-oidc:9100. Providers stay off until their client id is set.
   fake-oidc:
     build: ./fakes/fake-oidc

@@ -126,7 +126,7 @@ class PasswordResetNotifier(Protocol):
 
 @dataclass(frozen=True)
 class OidcIdentity:
-    provider: str  # "entra" | "claveunica"
+    provider: str  # "entra" | "google" | "claveunica"
     email: str | None
     run: str | None
     name: str

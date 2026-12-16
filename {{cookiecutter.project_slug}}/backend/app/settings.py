@@ -71,6 +71,18 @@ class Settings(BaseSettings):
         tenant = self.entra_tenant_id or "organizations"
         return self.entra_authority or f"https://login.microsoftonline.com/{tenant}/v2.0"
 {%- endif %}
+{%- if cookiecutter.use_google == "yes" %}
+    # Google sign-in is off until google_client_id is set.
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    google_issuer: str = "https://accounts.google.com"
+    # Comma-separated Google Workspace domains (the `hd` claim) allowed to sign in; empty = any.
+    google_allowed_domains: str = ""
+
+    @property
+    def google_allowed_domain_list(self) -> list[str]:
+        return [d.strip().lower() for d in self.google_allowed_domains.split(",") if d.strip()]
+{%- endif %}
 {%- if cookiecutter.use_claveunica == "yes" %}
     # ClaveÚnica sign-in is off until claveunica_client_id is set.
     claveunica_client_id: str = ""

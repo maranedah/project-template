@@ -90,6 +90,27 @@ class EntraSignInTests(_Base):
         self.assertIn("No hay una cuenta", self.login.visible("login-error").text)
 
 
+class GoogleSignInTests(_Base):
+    provider = "google"
+
+    def test_sign_in_through_the_fake_idp_matches_the_account_by_email(self) -> None:
+        email = f"e2e-{uuid.uuid4().hex[:8]}@example.com"
+        self.make_user(email=email, name="Persona Google", auth_method="google")
+        self.login.open(BASE_URL)
+        self.login.visible("login-google").click()
+        self.login.visible("idp-id").send_keys(email)
+        self.login.visible("idp-continue").click()
+        self.assertEqual(self.login.visible("user-name").text, "Persona Google")
+        self.login.screenshot("google-signed-in")
+
+    def test_unverified_email_is_refused_with_a_message(self) -> None:
+        self.login.open(BASE_URL)
+        self.login.visible("login-google").click()
+        self.login.visible("idp-id").send_keys(f"unverified.{uuid.uuid4().hex[:6]}@example.com")
+        self.login.visible("idp-continue").click()
+        self.assertTrue(self.login.visible("login-error").text)
+
+
 class ClaveUnicaSignInTests(_Base):
     provider = "claveunica"
 

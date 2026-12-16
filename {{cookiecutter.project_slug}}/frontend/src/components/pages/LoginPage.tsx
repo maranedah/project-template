@@ -1,4 +1,4 @@
-// Page: sign-in. `providers` is a slot for the external sign-in buttons (Microsoft, ClaveÚnica):
+// Page: sign-in. `providers` is a slot for the external sign-in buttons (Microsoft, Google, ClaveÚnica):
 // the App (generated with the chosen options) passes only the ones this project has.
 // Also handles ?reset_token=... (set-password link) and ?auth_error=... (failed external sign-in).
 

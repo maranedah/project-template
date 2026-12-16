@@ -35,6 +35,11 @@ config = {
   APP_ENTRA_CLIENT_ID = "FILL"
   APP_ENTRA_AUTHORITY = "https://login.microsoftonline.com/FILL/v2.0"
 {%- endif %}
+{%- if cookiecutter.auth == "password" and cookiecutter.use_google == "yes" %}
+
+  APP_GOOGLE_CLIENT_ID       = "FILL"
+  APP_GOOGLE_ALLOWED_DOMAINS = ""
+{%- endif %}
 {%- if cookiecutter.auth == "password" and cookiecutter.use_claveunica == "yes" %}
 
   APP_CLAVEUNICA_CLIENT_ID = "FILL"

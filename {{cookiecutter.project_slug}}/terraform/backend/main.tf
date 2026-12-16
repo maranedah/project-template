@@ -32,6 +32,9 @@ locals {
 {%- if cookiecutter.auth == "password" and cookiecutter.use_entra == "yes" %}
     { APP_ENTRA_CLIENT_SECRET = "entra-client-secret" },
 {%- endif %}
+{%- if cookiecutter.auth == "password" and cookiecutter.use_google == "yes" %}
+    { APP_GOOGLE_CLIENT_SECRET = "google-client-secret" },
+{%- endif %}
 {%- if cookiecutter.auth == "password" and cookiecutter.use_claveunica == "yes" %}
     { APP_CLAVEUNICA_CLIENT_SECRET = "claveunica-client-secret" },
 {%- endif %}

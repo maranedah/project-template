@@ -59,7 +59,7 @@ def upgrade() -> None:
         sa.Column("locked_until", sa.DateTime(timezone=True)),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=now),
         sa.Column("last_sign_in_at", sa.DateTime(timezone=True)),
-        sa.CheckConstraint("auth_method in ('password', 'entra', 'claveunica')", name="ck_users_auth_method"),
+        sa.CheckConstraint("auth_method in ('password', 'entra', 'google', 'claveunica')", name="ck_users_auth_method"),
         sa.CheckConstraint("status in ('active', 'disabled')", name="ck_users_status"),
         sa.CheckConstraint("email = lower(email)", name="ck_users_email_lower"),
     )

@@ -53,12 +53,12 @@ from app.infrastructure.signature.firmagob import FirmaGobSigner
 
 # isort: split
 {% if cookiecutter.auth == "password" -%}
-{% if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" -%}
+{% if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" or cookiecutter.use_google == "yes" -%}
 import secrets
 
 {% endif -%}
 from app.application.auth import AuthDeps, AuthPolicy, AuthService
-{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" %}
+{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" or cookiecutter.use_google == "yes" %}
 from app.application.auth_oidc import OidcSignIn
 from app.domain.auth import OidcProvider
 {%- endif %}
@@ -69,6 +69,9 @@ from app.infrastructure.auth.deps import install as install_auth
 {%- if cookiecutter.use_entra == "yes" %}
 from app.infrastructure.auth.entra import EntraProvider
 {%- endif %}
+{%- if cookiecutter.use_google == "yes" %}
+from app.infrastructure.auth.google import GoogleProvider
+{%- endif %}
 {%- if cookiecutter.mail != "none" %}
 from app.infrastructure.auth.mail_notifier import MailPasswordResetNotifier
 {%- endif %}
@@ -78,7 +81,7 @@ from app.infrastructure.auth.notifier import ReturnLinkPasswordResetNotifier
 from app.infrastructure.auth.passwords import Argon2PasswordHasher
 from app.infrastructure.auth.routes import build_auth_router
 from app.infrastructure.auth.routes_admin import build_admin_router
-{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" %}
+{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" or cookiecutter.use_google == "yes" %}
 from app.infrastructure.auth.routes_oidc import build_oidc_router
 {%- endif %}
 from app.infrastructure.auth.sql import (
@@ -209,7 +212,7 @@ def build_auth_service(
     notifier.attach(service.issue_set_password_link)
     return service
 {%- endif %}
-{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" %}
+{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" or cookiecutter.use_google == "yes" %}
 
 
 def build_oidc(settings: Settings, auth: AuthService, engine: Engine) -> OidcSignIn:
@@ -222,6 +225,15 @@ def build_oidc(settings: Settings, auth: AuthService, engine: Engine) -> OidcSig
             client_id=settings.entra_client_id,
             client_secret=settings.entra_client_secret,
             tenant_id=settings.entra_tenant_id,
+        )
+{%- endif %}
+{%- if cookiecutter.use_google == "yes" %}
+    if settings.google_client_id:
+        providers["google"] = GoogleProvider(
+            client_id=settings.google_client_id,
+            client_secret=settings.google_client_secret,
+            issuer=settings.google_issuer,
+            allowed_domains=settings.google_allowed_domain_list,
         )
 {%- endif %}
 {%- if cookiecutter.use_claveunica == "yes" %}
@@ -273,7 +285,7 @@ def build_api() -> FastAPI:
         )
     )
     routers.append(build_admin_router())
-{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" %}
+{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" or cookiecutter.use_google == "yes" %}
     oidc = build_oidc(settings, auth, engine)
     routers.append(
         build_oidc_router(
@@ -309,7 +321,7 @@ def build_api() -> FastAPI:
         build_item_service(engine, audit), routers=routers, lifespan=scheduler.lifespan
     )
 {%- if cookiecutter.auth == "password" %}
-{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" %}
+{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" or cookiecutter.use_google == "yes" %}
     install_auth(app, auth, oidc)
 {%- else %}
     install_auth(app, auth)

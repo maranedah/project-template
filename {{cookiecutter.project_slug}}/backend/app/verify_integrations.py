@@ -28,7 +28,7 @@ CHECK_MODULES: list[str] = [
 {%- if cookiecutter.mail != "none" %}
     "app.infrastructure.mail.check",
 {%- endif %}
-{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" %}
+{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" or cookiecutter.use_google == "yes" %}
     "app.infrastructure.auth.check",
 {%- endif %}
 {%- if cookiecutter.use_storage == "yes" %}

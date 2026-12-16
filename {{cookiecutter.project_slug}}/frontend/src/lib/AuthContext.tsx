@@ -17,7 +17,7 @@ interface AuthState {
   can: (permission: string) => boolean;
 }
 
-const NO_PROVIDERS: Providers = { password: true, entra: false, claveunica: false };
+const NO_PROVIDERS: Providers = { password: true, entra: false, google: false, claveunica: false };
 const Ctx = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {

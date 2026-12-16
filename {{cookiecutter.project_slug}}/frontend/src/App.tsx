@@ -6,6 +6,9 @@ import { ClaveUnicaButton } from "./components/molecules/ClaveUnicaButton";
 {%- if cookiecutter.use_entra == "yes" %}
 import { EntraButton } from "./components/molecules/EntraButton";
 {%- endif %}
+{%- if cookiecutter.use_google == "yes" %}
+import { GoogleButton } from "./components/molecules/GoogleButton";
+{%- endif %}
 import { UserMenu } from "./components/molecules/UserMenu";
 import { LoginPage } from "./components/pages/LoginPage";
 import { RequireAuth } from "./components/organisms/RequireAuth";
@@ -18,6 +21,9 @@ export function App() {
     <>
 {%- if cookiecutter.use_entra == "yes" %}
       <EntraButton />
+{%- endif %}
+{%- if cookiecutter.use_google == "yes" %}
+      <GoogleButton />
 {%- endif %}
 {%- if cookiecutter.use_claveunica == "yes" %}
       <ClaveUnicaButton />

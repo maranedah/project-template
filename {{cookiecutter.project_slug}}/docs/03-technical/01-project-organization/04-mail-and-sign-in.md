@@ -1,6 +1,6 @@
 # Mail and Microsoft sign-in
 
-Read this when: wiring outbound/inbound mail, Entra ID sign-in, or the cloud e2e that
+Read this when: wiring outbound/inbound mail, Entra ID / Google sign-in, or the cloud e2e that
 depends on them. Reference: TrazaCard `docs/INTEGRACIONES.md`, `scripts/provision/`.
 
 ## Outbound mail (layer `mail`: smtp | graph | none)
@@ -63,17 +63,17 @@ Graph in the cloud (`E2E_MAIL_READER=graph`, `E2E_MAIL_MAILBOX`). Both readers f
 pagination and delete what they consume. **Use the tenant's `*.onmicrosoft.com` address:** a
 mailbox on a domain outside the tenant gives `ErrorInvalidUser`.
 
-{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" %}
+{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" or cookiecutter.use_google == "yes" %}
 ## External sign-in (OIDC)
 
 Rules and the model: [../08-security/02-access.md](../08-security/02-access.md). Code:
-`app/infrastructure/auth/` (`oidc.py` shared, `entra.py`, `claveunica.py`, `routes_oidc.py`).
-Routes: `GET /api/auth/{provider}/start` and `/callback` (`provider` = `entra` | `claveunica`).
+`app/infrastructure/auth/` (`oidc.py` shared, `entra.py`, `google.py`, `claveunica.py`, `routes_oidc.py`).
+Routes: `GET /api/auth/{provider}/start` and `/callback` (`provider` = `entra` | `google` | `claveunica`).
 The redirect URI to register is `<APP_PUBLIC_BASE_URL>/api/auth/<provider>/callback`; it is
 served through the frontend's `/api` proxy, so the session cookie is first-party.
 
 **Local fake IdP.** Compose service `fake-oidc` (`fakes/fake-oidc/`, browser port
-`APP_OIDC_FAKE_PORT`) emulates both providers with real discovery, JWKS and RS256 id_tokens,
+`APP_OIDC_FAKE_PORT`) emulates the enabled providers with real discovery, JWKS and RS256 id_tokens,
 so the backend runs the production verification path. Uncomment the `fake:` lines of
 [.env.example](../../../.env.example) and restart the backend. The fake's screens say they are
 simulated and accept any password; its issuer is the in-network URL while the browser is sent
@@ -95,6 +95,20 @@ store it in a mode-600 git-ignored file, and answer later prompts with a TOTP co
 the stdlib only (`hmac` + `base64.b32decode` + SHA-1 over `time // 30`). Handle the
 interrupts that may follow (skip MFA registration, "stay signed in?"). Only `localhost` may
 use `http` in a redirect URI.
+{%- endif %}
+{%- if cookiecutter.use_google == "yes" %}
+
+**Google.** OAuth client of type "Web application" in the Google Cloud console (consent screen
+"Internal" for a Workspace-only app), with the redirect URI above; set `APP_GOOGLE_CLIENT_ID`
+and the secret (`google-client-secret` in Secret Manager). Discovery is read from
+`APP_GOOGLE_ISSUER` (default `https://accounts.google.com`). The e-mail is the `email` claim
+and **must have `email_verified: true`**, otherwise the sign-in is refused. To restrict sign-in
+to Workspace organisations list their domains in `APP_GOOGLE_ALLOWED_DOMAINS` (comma
+separated): the `hd` claim must match, so personal `@gmail.com` accounts are refused (one
+domain also adds the `hd` hint to the account picker). The account must exist with method
+`google`. No Google API is called on the user's behalf and no refresh token is requested.
+Locally the fake IdP signs in any address; one whose local part starts with `unverified.`
+returns `email_verified: false`.
 {%- endif %}
 {%- if cookiecutter.use_claveunica == "yes" %}
 

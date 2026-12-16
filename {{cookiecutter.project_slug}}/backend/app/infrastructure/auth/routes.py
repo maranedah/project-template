@@ -49,6 +49,7 @@ class SetPasswordIn(BaseModel):
 class ProvidersOut(BaseModel):
     password: bool = True
     entra: bool = False
+    google: bool = False
     claveunica: bool = False
 
 
@@ -67,7 +68,7 @@ def build_auth_router(*, cookie_secure: bool, public_base_url: str) -> APIRouter
     def providers(request: Request) -> ProvidersOut:
         oidc = getattr(request.app.state, "oidc", None)
         enabled = set(oidc.enabled()) if oidc is not None else set()
-        return ProvidersOut(entra="entra" in enabled, claveunica="claveunica" in enabled)
+        return ProvidersOut(entra="entra" in enabled, google="google" in enabled, claveunica="claveunica" in enabled)
 
     @router.post("/login", response_model=MeOut)
     def login(

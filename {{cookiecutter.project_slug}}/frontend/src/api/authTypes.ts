@@ -5,7 +5,7 @@ export interface Me {
   id: number;
   email: string;
   name: string;
-  auth_method: "password" | "entra" | "claveunica";
+  auth_method: "password" | "entra" | "google" | "claveunica";
   roles: string[];
   permissions: string[];
 }
@@ -13,6 +13,7 @@ export interface Me {
 export interface Providers {
   password: boolean;
   entra: boolean;
+  google: boolean;
   claveunica: boolean;
 }
 

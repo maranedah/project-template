@@ -45,7 +45,7 @@ class SessionApiTests(unittest.TestCase):
     def test_providers_default_to_password_only(self) -> None:
         self.assertEqual(
             self.client.get("/api/auth/providers").json(),
-            {"password": True, "entra": False, "claveunica": False},
+            {"password": True, "entra": False, "google": False, "claveunica": False},
         )
 
     def test_password_reset_flow(self) -> None:

@@ -82,11 +82,11 @@ what its people need; every task's validation gate re-checks this).
 
 | | |
 |---|---|
-| User auth | password accounts{% if cookiecutter.use_entra == "yes" %} + Microsoft Entra ID{% endif %}{% if cookiecutter.use_claveunica == "yes" %} + ClaveÚnica{% endif %} |
+| User auth | password accounts{% if cookiecutter.use_entra == "yes" %} + Microsoft Entra ID{% endif %}{% if cookiecutter.use_google == "yes" %} + Google{% endif %}{% if cookiecutter.use_claveunica == "yes" %} + ClaveÚnica{% endif %} |
 | Session | HttpOnly cookie + server-side row, `APP_SESSION_TTL_MINUTES` |
 | Env vars | `APP_SESSION_*`, `APP_LOGIN_*`, `APP_AUTH_STATE_SECRET` and the provider keys: [.env.example](../../../.env.example) |
 | Service→service | Cloud Run IAM invoker / bearer token |
-{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" %}
+{%- if cookiecutter.use_entra == "yes" or cookiecutter.use_claveunica == "yes" or cookiecutter.use_google == "yes" %}
 
 ## External sign-in (OIDC)
 
@@ -97,10 +97,10 @@ Rules every provider follows:
   to the browser (10 min); the callback proceeds only if cookie, path provider and `state`
   agree. The `next` path is accepted only if it is a same-origin relative path.
 - The `id_token` is verified (signature against the JWKS, issuer, audience, expiry, nonce).
-- **Accounts are never created by signing in.** Entra matches an existing account by e-mail,
-  ClaveÚnica by RUN (check digit validated, never `sub`). The account's `auth_method` must be
+- **Accounts are never created by signing in.** Entra and Google match an existing account by e-mail
+  (Google only when `email_verified` is true), ClaveÚnica by RUN (check digit validated, never `sub`). The account's `auth_method` must be
   the provider's; otherwise the attempt is refused and logged.
 - A provider is **off until its client id is set** (`APP_ENTRA_CLIENT_ID`,
-  `APP_CLAVEUNICA_CLIENT_ID`); `/api/auth/providers` tells the frontend which buttons to show.
+  `APP_GOOGLE_CLIENT_ID`, `APP_CLAVEUNICA_CLIENT_ID`); `/api/auth/providers` tells the frontend which buttons to show.
 {%- endif %}
 {%- endif %}

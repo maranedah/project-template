@@ -23,6 +23,7 @@ class AuthMethod(StrEnum):
 
     PASSWORD = "password"
     ENTRA = "entra"
+    GOOGLE = "google"
     CLAVEUNICA = "claveunica"
 
 

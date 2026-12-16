@@ -81,6 +81,9 @@ locals {
 {%- if cookiecutter.auth == "password" and cookiecutter.use_entra == "yes" %}
     { "entra-client-secret" = local.app_workloads },
 {%- endif %}
+{%- if cookiecutter.auth == "password" and cookiecutter.use_google == "yes" %}
+    { "google-client-secret" = local.app_workloads },
+{%- endif %}
 {%- if cookiecutter.auth == "password" and cookiecutter.use_claveunica == "yes" %}
     # claveunica-client-secret stays empty until ClaveÚnica delivers credentials.
     { "claveunica-client-secret" = local.app_workloads },

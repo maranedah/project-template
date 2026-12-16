@@ -19,7 +19,7 @@ cookiecutter --no-input /home/mauro/projects/project-template \
 
 Then follow the printed next step and the generated `.claude/INIT.md`. Locally every
 external service has a stand-in in compose (Mailpit, MinIO, a fake OIDC provider for
-Entra and ClaveÚnica, a FirmaGob simulator), so `make verify` passes with no accounts.
+Entra, Google and ClaveÚnica, a FirmaGob simulator), so `make verify` passes with no accounts.
 `python -m app.verify_integrations` checks the real ones from the deployed environment.
 
 ## Options
@@ -31,6 +31,7 @@ Entra and ClaveÚnica, a FirmaGob simulator), so `make verify` passes with no ac
 | `mail` | smtp, graph, none | Outbound mail port + adapter; a local mail catcher in compose; redirect-all switch for dev. |
 | `auth` | password, none | Users, password sign-in, sessions, roles and permissions as data. |
 | `use_entra` | no, yes | Microsoft Entra ID sign-in (OIDC); a local fake IdP. Needs `auth=password`. |
+| `use_google` | no, yes | Google sign-in (OIDC, verified e-mail, optional Workspace `hd` allow-list); a local fake. Needs `auth=password`. |
 | `use_claveunica` | no, yes | ClaveÚnica sign-in (OIDC); a local fake. Needs `auth=password`. |
 | `use_storage` | yes, no | File storage on the S3 API (MinIO locally, GCS through HMAC keys). |
 | `use_firmagob` | no, yes | FirmaGob advanced signature connector and a local simulator. |
