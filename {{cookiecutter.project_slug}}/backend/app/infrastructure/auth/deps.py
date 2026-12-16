@@ -48,7 +48,15 @@ def require_permission(code: str) -> Callable[..., Principal]:
             raise PermissionDeniedError("No tiene permiso para esta acción.", code="permission_denied")
         return principal
 
+    # Introspectable by tests/auth/test_route_permissions.py (route -> permission coverage).
+    dependency.permissions = frozenset({code})  # type: ignore[attr-defined]
     return dependency
+
+
+def guard_permissions(dependency: object) -> frozenset[str]:
+    """The permission codes a guard dependency requires (empty if it is not a guard)."""
+    codes: frozenset[str] = getattr(dependency, "permissions", frozenset())
+    return codes
 
 
 def set_session_cookie(response: Response, signed: SignedIn, *, secure: bool) -> None:
