@@ -6,7 +6,8 @@ daemon per agent. The daemon owns an isolated stack (the project's services from
 study.json, a static server for the built frontend, a browser) and logs every
 action. Other commands talk to it over localhost. See ../SKILL.md.
 
-    ux.py admin init <root>              create <root>, its `ux` wrapper and the briefs
+    ux.py admin init <root> [--port-offset N]  create <root>, its `ux` wrapper and the briefs
+                                         (give side-by-side studies different offsets, e.g. 40)
     ux.py admin round <n> <dist-dir|url> select round and build under test (url: external mode,
                                          `{codigo}` -> record_by_agent; login_by_agent signs in first)
     ux.py <agent> start [--browser firefox|chrome] [--size 1440x900]
@@ -94,8 +95,14 @@ def agent_slot(agent: str) -> int:
     return int(agent[1:]) + (15 if agent[0] == "t" else 0)
 
 
+# Studies that run side by side must not share ports: agent p01 of study A and p01 of
+# study B would otherwise talk to the same daemon. `admin init --port-offset N` bakes a
+# per-study offset into the root's wrapper (UX_PORT_OFFSET).
+PORT_OFFSET = int(os.environ.get("UX_PORT_OFFSET", "0"))
+
+
 def ports(agent: str) -> dict[str, int]:
-    slot = agent_slot(agent)
+    slot = agent_slot(agent) + PORT_OFFSET
     return {"daemon": 9400 + slot, "backend": 9500 + slot, "front": 9600 + slot}
 
 
@@ -282,10 +289,11 @@ def admin(args: list[str]) -> int:
             print(f"missing {STUDY_DIR / 'study.json'}: create it from references/study.example.json")
             return 2
         root = Path(args[1]).resolve()
+        offset = args[args.index("--port-offset") + 1] if "--port-offset" in args else "0"
         root.mkdir(parents=True, exist_ok=True)
         wrapper = root / "ux"
         wrapper.write_text(
-            f'#!/bin/bash\nexec env UX_ROOT="{root}" UX_STUDY_DIR="{STUDY_DIR}" '
+            f'#!/bin/bash\nexec env UX_ROOT="{root}" UX_STUDY_DIR="{STUDY_DIR}" UX_PORT_OFFSET="{offset}" '
             f'UX_GECKODRIVER="{os.environ.get("UX_GECKODRIVER", "")}" {sys.executable} "{__file__}" "$@"\n'
         )
         wrapper.chmod(0o755)

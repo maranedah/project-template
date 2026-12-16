@@ -66,6 +66,8 @@ Needs Python with `selenium`, Firefox or Chrome, and the app buildable to static
    python .claude/skills/ux-study/scripts/ux.py admin init <root>
    ```
    This writes the `<root>/ux` CLI and renders `brief-persona.md` and `brief-tester.md`.
+   Running two studies at once? Give each root its own `--port-offset` (e.g. 0 and 40):
+   ports come from the agent id, so `p01` of both studies would share one browser.
 3. **geckodriver.** For Firefox use the official release binary through `UX_GECKODRIVER`,
    set before `admin init`. The snap one can't be killed, so each session leaks a process.
 4. **Build and select a round.** Keep each round's build, since the source moves on:
